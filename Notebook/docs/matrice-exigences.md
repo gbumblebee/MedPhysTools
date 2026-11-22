@@ -89,6 +89,17 @@ Un test vérifie que chaque test cité ici existe (`tests/test_scenario.py`). Le
 | Visualiseur depuis Python : état lu par le script | `tests/test_visualisation.py::test_visualiser_sans_attendre_rend_un_objet_qui_lit_l_etat` | Vérifié sur données synthétiques |
 | Visualiseur depuis Jupyter : boucle Qt branchée seule | `tests/test_visualisation.py::test_jupyter_branche_la_boucle_qt_tout_seul` | Vérifié sur données synthétiques |
 | `import medphystools` ne charge pas le visualiseur | `tests/test_visualisation.py::test_importer_medphystools_ne_charge_ni_qt_ni_le_visualiseur` | Vérifié sur données synthétiques |
+| Export LaTeX : formats de valeurs reconnus (nombres, k = 2 par défaut) | `tests/test_latex.py::test_deux_nombres_donnent_u_depuis_U_a_k_2_par_defaut` | Vérifié |
+| Export LaTeX : gummy de MetroloPy | `tests/test_latex.py::test_un_gummy_de_metrolopy_est_reconnu` | Vérifié |
+| Export LaTeX : tableau du cahier, incertitude composée par case | `tests/test_latex.py::test_un_tableau_du_cahier_donne_l_incertitude_composee_de_chaque_case` | Vérifié |
+| Export LaTeX : composante u_X du cahier non prise pour l'incertitude totale | `tests/test_latex.py::test_un_dataframe_relu_du_cahier_garde_les_incertitudes_des_colonnes_intactes` | Vérifié |
+| Rapport compilé : valeur ± U, k, relatif, tableau, sources | `tests/test_latex.py::test_le_rapport_compile_et_ecrit_les_valeurs_attendues` | Vérifié |
+| Conformité avec incertitude, à k choisi | `tests/test_latex.py::test_la_conformite_tient_compte_de_k` | Vérifié |
+| Figures pdf, pdf_tex et svg ; racine relative | `tests/test_latex.py::test_une_figure_pdf_tex_trouve_son_pdf` | Vérifié |
+| Garde-fou : changements et clés inconnues | `tests/test_latex.py::test_les_cles_du_rapport_qui_n_existent_plus_sont_signalees` | Vérifié |
+| Rapport d'exemple du tutoriel compilé | `tests/test_latex.py::test_le_rapport_d_exemple_du_tutoriel_compile` | Vérifié |
+| Sommaire du PDF : numéros, liens et signets | `tests/test_export_archive.py::test_le_sommaire_numerote_les_pages_et_y_mene_par_un_lien` | Vérifié |
+| Capture SVG des notes dans le PDF du cahier | `tests/test_interface_dicom_mesures.py::test_une_capture_svg_des_notes_apparait_dans_le_pdf_du_cahier` | Vérifié |
 | Aucune balise de la liste dans la copie | `tests/test_dicom_import.py::test_aucune_balise_de_la_liste_ne_reste_dans_la_copie` | Vérifié |
 | Aucun octet identifiant dans la copie | `tests/test_dicom_import.py::test_aucun_octet_identifiant_ne_reste_dans_la_copie` | Vérifié sur fichiers synthétiques |
 | Aucun nom de fichier dans `page.json`, Git ou l'index | `tests/test_dicom_import.py::test_aucun_nom_de_fichier_n_atteint_l_archive` | Vérifié |

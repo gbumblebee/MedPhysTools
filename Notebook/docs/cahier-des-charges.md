@@ -398,6 +398,10 @@ Chaque analyse produit un fichier `.tex` lisible et modifiable, compilé en PDF 
 - Zone « Remarques du physicien » éditable.
 - Bloc de validation : nom, date, décision.
 
+**Rapports écrits à la main, à partir de scripts (décision du 2026-11-22)**
+
+En attendant le hub, et pour tout post-traitement libre, `medphystools.latex.RapportLatex` écrit un fichier `valeurs.tex` : chaque valeur, tableau ou figure y a une clé (`\mptval{activite}`, `\mpttab{...}`, `\mptfigure{...}`), avec son incertitude-type ; LaTeX calcule U = k·u à k = 2 par défaut. Les critères de conformité sont écrits à la main dans un fichier à part, et `\mptconforme` met une valeur non conforme en rouge gras, incertitude comprise. `\mptsources` imprime d'où viennent les données (pages du cahier, dates, dossiers) et les post-traitements (scripts, date d'exécution, empreinte). Chaque export dit ce qui a changé depuis le précédent et quelles clés du rapport ne sont plus définies. Voir `docs/tutoriel/rapport_latex.md`.
+
 **Validation manuelle**
 
 - Le statut automatique apparaît comme « proposé ». Le physicien accepte ou modifie chaque statut ; une modification exige un motif.

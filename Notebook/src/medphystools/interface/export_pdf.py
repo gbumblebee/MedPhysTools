@@ -7,6 +7,7 @@ une grande archive ne garde pas toutes ses images en mémoire, et l'avancement e
 
 import tempfile
 from collections.abc import Callable, Sequence
+from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import QMarginsF, QRectF, QSizeF, Qt, QUrl
@@ -23,7 +24,12 @@ from PySide6.QtGui import (
 )
 
 from medphystools.archive import Archive
-from medphystools.export import couverture_en_html, en_document, page_en_html
+from medphystools.export import (
+    ancre_de_page,
+    couverture_en_html,
+    en_document,
+    page_en_html,
+)
 from medphystools.interface.onglet_graphes import creer_toile, dessiner
 from medphystools.interface.photos import charger_image, rendre_photo
 from medphystools.page import Page, PhotoAnnotee, ReglagesGraphe
@@ -171,18 +177,29 @@ def exporter_pdf(
     `avancer` reçoit le nombre de pages de l'archive écrites, et peut interrompre l'export en
     renvoyant False. Le fichier passe par un nom temporaire : un export interrompu ne laisse
     pas de PDF à moitié écrit. Lève `OSError` si le fichier ne peut pas être écrit.
+
+    Le sommaire donne la feuille de chaque page, connue seulement une fois tout écrit : il est
+    réécrit seul à la fin, sans images, puis remis en tête. Chaque titre y est un lien, et le
+    PDF a un signet par page.
     """
     temporaire = chemin.with_name(f".{chemin.name}.tmp")
-    sortie = _EcrivainPdf(temporaire, f"Cahier de labo : {archive.configuration.nom}")
+    titre = f"Cahier de labo : {archive.configuration.nom}"
+    maintenant = datetime.now().astimezone()
+    sortie = _EcrivainPdf(temporaire, titre)
     images = ImagesDuDocument(archive)
+    debuts: dict[str, int] = {}
     termine = False
     try:
         if not sortie.pret:
             raise OSError(f"Écriture impossible dans « {chemin} ».")
         document = QTextDocument()
-        document.setHtml(en_document(couverture_en_html(archive, identifiants, k)))
+        document.setHtml(
+            en_document(couverture_en_html(archive, identifiants, k, maintenant))
+        )
         sortie.ecrire(document)
+        feuilles_couverture = sortie.pages
         for rang, identifiant in enumerate(identifiants, start=1):
+            debuts[identifiant] = sortie.pages + 1
             document = QTextDocument()
             images.document = document
             corps = page_en_html(archive, identifiant, images, k, saut_de_page=False)
@@ -197,5 +214,84 @@ def exporter_pdf(
             temporaire.unlink(missing_ok=True)
     if not temporaire.is_file() or temporaire.stat().st_size == 0:
         raise OSError(f"Écriture impossible dans « {chemin} ».")
+    try:
+        _completer_sommaire(
+            temporaire,
+            archive,
+            identifiants,
+            k,
+            maintenant,
+            debuts,
+            feuilles_couverture,
+        )
+    except Exception:
+        temporaire.unlink(missing_ok=True)
+        raise
     temporaire.replace(chemin)
     return True
+
+
+def _completer_sommaire(
+    fichier: Path,
+    archive: Archive,
+    identifiants: Sequence[str],
+    k: float,
+    maintenant: datetime,
+    debuts: dict[str, int],
+    feuilles_couverture: int,
+) -> None:
+    """Remet en tête un sommaire numéroté, et ajoute un signet par page du cahier.
+
+    Le sommaire a des colonnes de largeur fixe : il occupe autant de feuilles avec ses
+    numéros que sans. Si ce n'était pas le cas, le sommaire provisoire resterait, plutôt
+    que de décaler les pages.
+    """
+    from pypdf import PdfReader, PdfWriter  # noqa: PLC0415
+    from pypdf.annotations import Link  # noqa: PLC0415
+
+    couverture = fichier.with_name(f"{fichier.name}.sommaire")
+    ecrivain = _EcrivainPdf(couverture, f"Cahier de labo : {archive.configuration.nom}")
+    try:
+        document = QTextDocument()
+        document.setHtml(
+            en_document(
+                couverture_en_html(archive, identifiants, k, maintenant, debuts)
+            )
+        )
+        ecrivain.ecrire(document)
+        feuilles = ecrivain.pages
+        ecrivain.terminer()
+        complet = PdfReader(fichier)
+        sommaire = PdfReader(couverture)
+        resultat = PdfWriter()
+        source = sommaire if feuilles == feuilles_couverture else complet
+        # pypdf retire les liens dont la cible n'est pas dans leur fichier : on les note,
+        # pour les refaire vers la bonne feuille une fois le cahier assemblé.
+        feuille_de = {ancre_de_page(i): debut - 1 for i, debut in debuts.items()}
+        liens = [
+            (rang, [float(v) for v in lien["/Rect"]], feuille_de[str(lien["/Dest"])])
+            for rang in range(feuilles_couverture)
+            for lien in (a.get_object() for a in source.pages[rang].get("/Annots", []))
+            if lien.get("/Subtype") == "/Link" and str(lien.get("/Dest")) in feuille_de
+        ]
+        resultat.append(source, pages=(0, feuilles_couverture))
+        resultat.append(complet, pages=(feuilles_couverture, len(complet.pages)))
+        for rang, rectangle, cible in liens:
+            resultat.add_annotation(rang, Link(rect=rectangle, target_page_index=cible))
+        for identifiant, debut in debuts.items():
+            resultat.add_outline_item(_signet(archive, identifiant), debut - 1)
+        if complet.metadata:
+            resultat.add_metadata(dict(complet.metadata))
+        resultat.page_mode = "/UseOutlines"
+        with fichier.open("wb") as flux:
+            resultat.write(flux)
+    finally:
+        couverture.unlink(missing_ok=True)
+
+
+def _signet(archive: Archive, identifiant: str) -> str:
+    try:
+        page = archive.lire_page(identifiant)
+    except (ValueError, KeyError, OSError):
+        return f"{identifiant} (illisible)"
+    return f"{page.date_mesure:%d/%m/%Y} — {page.titre}"

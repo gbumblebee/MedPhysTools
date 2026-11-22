@@ -10,7 +10,7 @@ pour une feuille est coupé en plusieurs tableaux, sans jamais perdre de colonne
 
 import html
 import json
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
@@ -80,6 +80,7 @@ _STYLE = """
 body { font-family: "Liberation Sans", Arial, Helvetica, sans-serif; font-size: 10pt; }
 h1 { font-size: 16pt; }
 h2 { font-size: 13pt; margin-top: 14px; }
+a { color: #1f4e8b; text-decoration: none; }
 h3 { font-size: 11pt; margin-top: 10px; }
 th { background-color: #eef0f3; }
 .discret { color: #5f6b7a; }
@@ -742,7 +743,7 @@ class _Ecrivain:
         etats = self.archive.etats_fichiers(page)
         a_signaler = [f"{c} ({e})" for c, e in etats.items() if e in ETATS_ALERTE]
         parties = [
-            _titre_de_page(page.titre, self.saut_de_page),
+            _titre_de_page(page.titre, self.saut_de_page, page.id),
             '<table cellpadding="1">'
             + "".join(
                 f"<tr><td><b>{_e(libelle)}</b>&nbsp;&nbsp;</td><td>{_e(valeur)}</td></tr>"
@@ -769,9 +770,16 @@ LARGEUR_IMAGE = 620
 _CHAMPS_MAX = 4
 
 
-def _titre_de_page(titre: str, saut_de_page: bool) -> str:
+def ancre_de_page(id_page: str) -> str:
+    """Le nom de l'ancre d'une page : le sommaire du PDF y renvoie par un lien."""
+    return f"page-{id_page}"
+
+
+def _titre_de_page(titre: str, saut_de_page: bool, id_page: str | None = None) -> str:
     style = ' style="page-break-before:always"' if saut_de_page else ""
-    return f"<h1{style}>{_e(titre)}</h1>"
+    ancre = f'<a name="{_e(ancre_de_page(id_page))}"></a>' if id_page else ""
+    # Après le texte : devant, l'ancre coupait le premier mot au copier-coller.
+    return f"<h1{style}>{_e(titre)}{ancre}</h1>"
 
 
 def page_en_html(
@@ -790,7 +798,7 @@ def page_en_html(
         page = archive.lire_page(id_page)
         return _Ecrivain(archive, page, images, k, saut_de_page).ecrire()
     except (ValueError, KeyError, OSError) as erreur:
-        return _titre_de_page(id_page, saut_de_page) + _alerte(
+        return _titre_de_page(id_page, saut_de_page, id_page) + _alerte(
             f"Page illisible : {erreur}"
         )
 
@@ -800,24 +808,74 @@ def en_document(corps: str) -> str:
     return f"<html><head><style>{_STYLE}</style></head><body>{corps}</body></html>"
 
 
+# Largeurs fixes : la mise en page du sommaire ne dépend pas de ses numéros de page, qui ne
+# sont connus qu'une fois tout le cahier écrit.
+_COLONNES_SOMMAIRE = (
+    ("Page", 7),
+    ("Mesure", 17),
+    ("Créée le", 17),
+    ("Titre et identifiant", 47),
+    ("Statut", 12),
+)
+
+
+def _sommaire(lignes: Sequence[Sequence[str]], liens: Sequence[str | None]) -> str:
+    tete = "".join(
+        f'<th width="{largeur}%">{_e(nom)}</th>' for nom, largeur in _COLONNES_SOMMAIRE
+    )
+    corps = []
+    for ligne, lien in zip(lignes, liens, strict=True):
+        numero, mesure, creee, titre, statut, identifiant = ligne
+        titre_html = f'<a href="#{_e(lien)}">{_e(titre)}</a>' if lien else _e(titre)
+        corps.append(
+            f'<tr><td style="white-space:nowrap" align="right">{_e(numero)}</td>'
+            f'<td style="white-space:nowrap">{_e(mesure)}</td>'
+            f'<td style="white-space:nowrap">{_e(creee)}</td>'
+            f'<td>{titre_html}<br><span class="discret">{_e(identifiant)}</span></td>'
+            f'<td style="white-space:nowrap">{_e(statut)}</td></tr>'
+        )
+    return (
+        '<table border="1" cellspacing="0" cellpadding="3" width="100%" '
+        'style="border-collapse:collapse">'
+        f"<thead><tr>{tete}</tr></thead>{''.join(corps)}</table>"
+    )
+
+
 def couverture_en_html(
     archive: Archive,
     identifiants: Sequence[str],
     k: float = 2.0,
     maintenant: datetime | None = None,
+    numeros: Mapping[str, int] | None = None,
 ) -> str:
-    """Écrit la couverture et le sommaire du cahier."""
+    """Écrit la couverture et le sommaire du cahier.
+
+    `numeros` donne la feuille où commence chaque page ; sans eux, la colonne reste à
+    remplir (« … »). Chaque titre est un lien vers sa page, dans le PDF.
+    """
     configuration = archive.configuration
     date_export = maintenant or datetime.now().astimezone()
-    sommaire = []
+    lignes = []
+    liens: list[str | None] = []
     for identifiant in identifiants:
+        numero = (
+            str(numeros[identifiant]) if numeros and identifiant in numeros else "…"
+        )
         try:
             page = archive.lire_page(identifiant)
-            sommaire.append(
-                (_date(page.date_mesure), page.titre, page.statut, identifiant)
+            lignes.append(
+                (
+                    numero,
+                    _date(page.date_mesure),
+                    _date(page.date_saisie),
+                    page.titre,
+                    page.statut,
+                    identifiant,
+                )
             )
         except (ValueError, KeyError, OSError):
-            sommaire.append(("—", "Page illisible", "—", identifiant))
+            lignes.append((numero, "—", "—", "Page illisible", "—", identifiant))
+        liens.append(ancre_de_page(identifiant))
     return (
         f"<h1>Cahier de labo : {_e(configuration.nom)}</h1>"
         f"<p>Site : {_e(configuration.site)}<br>"
@@ -825,9 +883,10 @@ def couverture_en_html(
         f"Exporté le {_date(date_export)}, avec MedPhysNotebook. "
         f"Incertitudes élargies à k = {k:g}.</p>"
         '<p class="discret">Cette copie est faite pour être relue sans le logiciel. '
-        "L'archive reste la référence : ses fichiers, son historique et ses empreintes.</p>"
-        "<h2>Sommaire</h2>"
-        + _table(("Date", "Titre", "Statut", "Identifiant"), sommaire)
+        "L'archive reste la référence : ses fichiers, son historique et ses empreintes. "
+        "Dans le PDF, chaque titre du sommaire mène à sa page ; les signets du lecteur "
+        "aussi.</p>"
+        "<h2>Sommaire</h2>" + _sommaire(lignes, liens)
     )
 
 

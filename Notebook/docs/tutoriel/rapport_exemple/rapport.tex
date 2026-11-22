@@ -1,0 +1,35 @@
+\documentclass[a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+
+% Les valeurs, écrites par exporter_valeurs.py, puis les critères, écrits à la main.
+\input{valeurs}
+\input{criteres}
+% Les réglages par défaut se changent ici, après \input{valeurs} :
+% \mptreglages{decimale={.}, k=3}
+
+\title{Contrôle de qualité : exemple de rapport}
+\begin{document}
+\maketitle
+
+\section{Activimètre}
+L'activité de référence vaut \mptval{activite_ref}, soit \mptval[relatif]{activite_ref}
+en relatif, ou \mptval[k=1]{activite_ref} en incertitude-type. Lot \mptval{lot}.
+
+La période mesurée, \mptconformeentre{periode}{\criterePeriodeMin}{\criterePeriodeMax},
+est \mptstatutentre{periode}{\criterePeriodeMin}{\criterePeriodeMax} : elle doit être
+comprise entre \criterePeriodeMin{} et \criterePeriodeMax{} h, incertitude comprise (k = 2).
+
+\mpttab{decroissance}
+
+\section{Profil de dose}
+L'homogénéité vaut \mptconforme{homogeneite}{<=}{\critereHomogeneite}
+(\mptstatut{homogeneite}{<=}{\critereHomogeneite}, critère \critereHomogeneite{} \%).
+
+\mptfigure[largeur=0.6\linewidth]{fig_profil}
+
+\mpttab[relatif]{profil}
+
+\section*{Traçabilité}
+\mptsources
+\end{document}

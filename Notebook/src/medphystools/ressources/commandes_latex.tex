@@ -1,0 +1,499 @@
+% --- Commandes MedPhysTools pour les rapports ---------------------------------------------
+% Ce bloc est recopié par MedPhysTools en tête de chaque fichier de valeurs. Il ne se charge
+% qu'une fois, même si le rapport lit plusieurs fichiers de valeurs.
+%
+%   \mptval[options]{cle}            valeur ± U (k = 2) et unité, par défaut ; un texte tel quel
+%       options : k=3, valeur (valeur seule), incertitude (U seule), relatif (U en %),
+%                 unite=false, chiffres=2 (chiffres significatifs de U)
+%   \mpttab[options]{cle}            tableau longtable, incertitude dans chaque case
+%   \mptchemin{cle}                  chemin d'une figure, précédé de \mptracine
+%   \mptfigure[largeur=..., position=...]{cle}   environnement figure complet
+%   \mptlegende{cle}                 légende enregistrée d'une figure ou d'un tableau
+%   \mptconforme[k=..]{valeur}{op}{limite}       la valeur, en gras rouge si non conforme
+%   \mptstatut[k=..]{valeur}{op}{limite}         « conforme » ou « non conforme »
+%   \mptconformeentre / \mptstatutentre [k=..]{valeur}{min}{max}
+%   \mptsources                      d'où viennent les données et les post-traitements
+%   \mptreglages{decimale={.}, k=2, chiffres=2}  réglages par défaut, après \input
+%
+% {valeur} est une clé de ce fichier ou un nombre ; op vaut <, <=, > ou >=. Avec une
+% incertitude, la décision porte sur la valeur augmentée (< et <=) ou diminuée (> et >=)
+% de k·u : la valeur reste conforme même au bord de son intervalle d'incertitude.
+\ExplSyntaxOn
+\cs_if_exist:NF \g__mpt_charge_tl
+  {
+    \tl_gset:Nn \g__mpt_charge_tl { 1 }
+    \RequirePackage { siunitx }
+    \RequirePackage { longtable }
+    \RequirePackage { booktabs }
+    \RequirePackage { graphicx }
+    \RequirePackage { xcolor }
+
+    \bool_new:N \l__mpt_valeur_bool
+    \bool_new:N \l__mpt_incertitude_bool
+    \bool_new:N \l__mpt_relatif_bool
+    \bool_new:N \l__mpt_unite_bool
+    \bool_set_true:N \l__mpt_unite_bool
+    \fp_new:N \l__mpt_k_fp
+    \fp_set:Nn \l__mpt_k_fp { 2 }
+    \int_new:N \l__mpt_chiffres_int
+    \int_set:Nn \l__mpt_chiffres_int { 2 }
+    \int_new:N \l__mpt_decimales_int
+    \tl_new:N \l__mpt_largeur_tl
+    \tl_set:Nn \l__mpt_largeur_tl { 0.8\linewidth }
+    \tl_new:N \l__mpt_position_tl
+    \tl_set:Nn \l__mpt_position_tl { htbp }
+    \tl_new:N \l__mpt_x_tl
+    \tl_new:N \l__mpt_u_tl
+    \tl_new:N \l__mpt_unite_tl
+    \tl_new:N \l__mpt_texte_tl
+    \tl_new:N \l__mpt_corps_tl
+    \bool_new:N \l__mpt_conforme_bool
+    \seq_new:N \g__mpt_primaires_seq
+    \seq_new:N \g__mpt_traitements_seq
+
+    \keys_define:nn { mpt }
+      {
+        k .fp_set:N = \l__mpt_k_fp ,
+        chiffres .int_set:N = \l__mpt_chiffres_int ,
+        valeur .bool_set:N = \l__mpt_valeur_bool ,
+        valeur .default:n = true ,
+        incertitude .bool_set:N = \l__mpt_incertitude_bool ,
+        incertitude .default:n = true ,
+        relatif .bool_set:N = \l__mpt_relatif_bool ,
+        relatif .default:n = true ,
+        absolu .code:n = \bool_set_false:N \l__mpt_relatif_bool ,
+        unite .bool_set:N = \l__mpt_unite_bool ,
+        unite .default:n = true ,
+        largeur .tl_set:N = \l__mpt_largeur_tl ,
+        position .tl_set:N = \l__mpt_position_tl ,
+        decimale .code:n = \sisetup { output-decimal-marker = {#1} } ,
+      }
+    \sisetup { output-decimal-marker = {,} , uncertainty-mode = separate }
+
+    \NewDocumentCommand \mptreglages { m } { \keys_set:nn { mpt } {#1} }
+
+    % --- Données, écrites par MedPhysTools ------------------------------------------------
+    \NewDocumentCommand \mptdefval { m m m m }
+      {
+        \__mpt_signaler_doublon:n {#1}
+        \tl_gset:cn { g__mpt_x_#1_tl } {#2}
+        \tl_gset:cn { g__mpt_u_#1_tl } {#3}
+        \tl_gset:cn { g__mpt_unite_#1_tl } {#4}
+      }
+    \NewDocumentCommand \mptdeftexte { m m }
+      {
+        \__mpt_signaler_doublon:n {#1}
+        \tl_gset:cn { g__mpt_texte_#1_tl } {#2}
+      }
+    \NewDocumentCommand \mptdeftab { m m m +m }
+      {
+        \__mpt_signaler_doublon:n {#1}
+        \tl_gset:cn { g__mpt_tab_#1_tl } { #1 }
+        \tl_gset:cn { g__mpt_spec_#1_tl } {#2}
+        \tl_gset:cn { g__mpt_entete_#1_tl } {#3}
+        \tl_gset:cn { g__mpt_corps_#1_tl } {#4}
+      }
+    \NewDocumentCommand \mptdeffig { m m m m }
+      {
+        \__mpt_signaler_doublon:n {#1}
+        \tl_gset:cn { g__mpt_fig_#1_tl } {#2}
+        \tl_gset:cn { g__mpt_ext_#1_tl } {#3}
+        \tl_gset:cn { g__mpt_legende_#1_tl } {#4}
+      }
+    \NewDocumentCommand \mptdeflegende { m m }
+      { \tl_gset:cn { g__mpt_legende_#1_tl } {#2} }
+    \NewDocumentCommand \mptdefprimaire { m }
+      { \seq_if_in:NnF \g__mpt_primaires_seq {#1} { \seq_gput_right:Nn \g__mpt_primaires_seq {#1} } }
+    \NewDocumentCommand \mptdeftraitement { m }
+      { \seq_if_in:NnF \g__mpt_traitements_seq {#1} { \seq_gput_right:Nn \g__mpt_traitements_seq {#1} } }
+
+    \cs_new_protected:Npn \__mpt_signaler_doublon:n #1
+      {
+        \bool_lazy_any:nT
+          {
+            { \tl_if_exist_p:c { g__mpt_x_#1_tl } }
+            { \tl_if_exist_p:c { g__mpt_texte_#1_tl } }
+            { \tl_if_exist_p:c { g__mpt_tab_#1_tl } }
+            { \tl_if_exist_p:c { g__mpt_fig_#1_tl } }
+          }
+          { \msg_warning:nnn { mpt } { doublon } {#1} }
+      }
+    \msg_new:nnn { mpt } { doublon }
+      { La~clé~« #1 »~est~définie~deux~fois~:~la~dernière~l'emporte. }
+    \msg_new:nnn { mpt } { inconnue }
+      { Clé~« #1 »~inconnue~:~relancer~l'export~Python,~ou~corriger~la~clé. }
+    \msg_new:nnn { mpt } { operateur }
+      { Opérateur~« #1 »~inconnu~:~utiliser~<,~<=,~>~ou~>=. }
+
+    \cs_new_protected:Npn \__mpt_inconnue:n #1
+      {
+        \msg_warning:nnn { mpt } { inconnue } {#1}
+        \textbf { \textcolor { red } { ??#1?? } }
+      }
+
+    % --- Écriture des nombres -------------------------------------------------------------
+    % Très petit ou très grand : on écrit (x ± U) × 10^p, sinon p = 0.
+    \int_new:N \l__mpt_puissance_int
+    \cs_new_protected:Npn \__mpt_puissance:nn #1#2
+      {
+        \int_set:Nn \l__mpt_puissance_int
+          { \fp_eval:n { floor ( ln ( max ( abs ( #1 ) , #2 ) ) / ln ( 10 ) + 1e-12 ) } }
+        \bool_lazy_and:nnT
+          { \int_compare_p:nNn { \l__mpt_puissance_int } > { -4 } }
+          { \int_compare_p:nNn { \l__mpt_puissance_int } < { 6 } }
+          { \int_zero:N \l__mpt_puissance_int }
+      }
+    \cs_new:Npn \__mpt_echelle:n #1 { ( #1 ) / 10 ^ ( \int_use:N \l__mpt_puissance_int ) }
+    \cs_new_protected:Npn \__mpt_fois_puissance:
+      {
+        \int_compare:nNnF { \l__mpt_puissance_int } = { 0 }
+          { \, \( \times 10 ^ { \int_use:N \l__mpt_puissance_int } \) }
+      }
+    % Les décimales qui donnent `chiffres` chiffres significatifs à #1 (strictement positif).
+    \cs_new_protected:Npn \__mpt_decimales:n #1
+      {
+        \int_set:Nn \l__mpt_decimales_int
+          {
+            \l__mpt_chiffres_int - 1
+            - \fp_eval:n { floor ( ln ( #1 ) / ln ( 10 ) + 1e-12 ) }
+          }
+      }
+    % Un nombre arrondi à \l__mpt_decimales_int décimales, zéros de fin compris.
+    \cs_new_protected:Npn \__mpt_nombre:n #1
+      {
+        \num [ round-mode = places ,
+               round-precision = \int_max:nn { \l__mpt_decimales_int } { 0 } ]
+          { \fp_to_decimal:n { round ( #1 , \l__mpt_decimales_int ) } }
+      }
+    % Un nombre sans incertitude : six chiffres significatifs au plus.
+    \cs_new_protected:Npn \__mpt_nombre_seul:n #1
+      {
+        \fp_compare:nNnTF { #1 } = { 0 }
+          { \num { 0 } }
+          {
+            \__mpt_puissance:nn {#1} { 0 }
+            \num [ round-mode = figures , round-precision = 6 , round-pad = false ,
+                   drop-zero-decimal ]
+              { \fp_to_decimal:n { \__mpt_echelle:n {#1} } }
+            \__mpt_fois_puissance:
+          }
+      }
+    \cs_new_protected:Npn \__mpt_unite:
+      {
+        \bool_if:NT \l__mpt_unite_bool
+          {
+            \tl_if_blank:VF \l__mpt_unite_tl
+              { \tl_if_eq:NnF \l__mpt_unite_tl { 1 } { \, \l__mpt_unite_tl } }
+          }
+      }
+    % Le cœur : écrit x et u (incertitude-type) selon les options en cours.
+    \cs_new_protected:Npn \__mpt_ecrire:nnn #1#2#3
+      {
+        \tl_set:Nn \l__mpt_unite_tl {#3}
+        \tl_if_blank:nTF {#2}
+          { \tl_clear:N \l__mpt_u_tl }
+          { \tl_set:Nx \l__mpt_u_tl { \fp_eval:n { \l__mpt_k_fp * ( #2 ) } } }
+        \bool_lazy_or:nnTF
+          { \tl_if_blank_p:V \l__mpt_u_tl }
+          { \fp_compare_p:nNn { \l__mpt_u_tl } = { 0 } }
+          {
+            \bool_if:NTF \l__mpt_incertitude_bool
+              { \num { 0 } }
+              { \__mpt_nombre_seul:n {#1} \__mpt_unite: }
+          }
+          {
+            \bool_if:NTF \l__mpt_relatif_bool
+              { \__mpt_ecrire_relatif:nV {#1} \l__mpt_u_tl }
+              { \__mpt_ecrire_absolu:nV {#1} \l__mpt_u_tl }
+          }
+      }
+    \cs_new_protected:Npn \__mpt_ecrire_absolu:nn #1#2
+      {
+        \__mpt_puissance:nn {#1} {#2}
+        \__mpt_decimales:n { \__mpt_echelle:n {#2} }
+        \bool_if:NTF \l__mpt_valeur_bool
+          { \__mpt_nombre:n { \__mpt_echelle:n {#1} } \__mpt_fois_puissance: \__mpt_unite: }
+          {
+            \bool_if:NTF \l__mpt_incertitude_bool
+              {
+                \__mpt_nombre:n { \__mpt_echelle:n {#2} } \__mpt_fois_puissance:
+                \__mpt_unite:
+              }
+              {
+                \int_compare:nNnF { \l__mpt_puissance_int } = { 0 } { ( }
+                \__mpt_nombre:n { \__mpt_echelle:n {#1} } \, \(\pm\) \,
+                \__mpt_nombre:n { \__mpt_echelle:n {#2} }
+                \int_compare:nNnF { \l__mpt_puissance_int } = { 0 } { ) }
+                \__mpt_fois_puissance: \__mpt_unite:
+              }
+          }
+      }
+    \cs_generate_variant:Nn \__mpt_ecrire_absolu:nn { nV }
+    \cs_new_protected:Npn \__mpt_pourcentage:n #1
+      {
+        \tl_set:Nx \l__mpt_texte_tl { \fp_eval:n { 100 * ( #1 ) } }
+        \__mpt_decimales:n { \l__mpt_texte_tl }
+        \__mpt_nombre:n { \l__mpt_texte_tl } \,\%
+      }
+    \cs_new_protected:Npn \__mpt_ecrire_relatif:nn #1#2
+      {
+        \fp_compare:nNnTF { #1 } = { 0 }
+          { \__mpt_ecrire_absolu:nn {#1} {#2} }
+          {
+            \bool_if:NTF \l__mpt_incertitude_bool
+              { \__mpt_pourcentage:n { ( #2 ) / abs ( #1 ) } }
+              {
+                \__mpt_puissance:nn {#1} {#2}
+                \__mpt_decimales:n { \__mpt_echelle:n {#2} }
+                \__mpt_nombre:n { \__mpt_echelle:n {#1} } \__mpt_fois_puissance:
+                \__mpt_unite:
+                \bool_if:NF \l__mpt_valeur_bool
+                  { \, \(\pm\) \, \__mpt_pourcentage:n { ( #2 ) / abs ( #1 ) } }
+              }
+          }
+      }
+    \cs_generate_variant:Nn \__mpt_ecrire_relatif:nn { nV }
+
+    % --- Valeurs --------------------------------------------------------------------------
+    \NewDocumentCommand \mptval { O{} m }
+      {
+        \group_begin:
+        \keys_set:nn { mpt } {#1}
+        \tl_if_exist:cTF { g__mpt_x_#2_tl }
+          {
+            \__mpt_ecrire:vvv
+              { g__mpt_x_#2_tl } { g__mpt_u_#2_tl } { g__mpt_unite_#2_tl }
+          }
+          {
+            \tl_if_exist:cTF { g__mpt_texte_#2_tl }
+              { \tl_use:c { g__mpt_texte_#2_tl } }
+              { \__mpt_inconnue:n {#2} }
+          }
+        \group_end:
+      }
+    \cs_generate_variant:Nn \__mpt_ecrire:nnn { vvv }
+
+    % Une cellule de tableau : mêmes options que \mptval.
+    \cs_new_protected:Npn \mptcellule #1#2 { \__mpt_ecrire:nnn {#1} {#2} {} }
+
+    \NewDocumentCommand \mpttab { O{} m }
+      {
+        \group_begin:
+        \keys_set:nn { mpt } {#1}
+        \bool_set_false:N \l__mpt_unite_bool
+        \tl_if_exist:cTF { g__mpt_tab_#2_tl }
+          {
+            \tl_set:Nx \l__mpt_corps_tl
+              {
+                \exp_not:N \begin { longtable }
+                  { \exp_not:v { g__mpt_spec_#2_tl } }
+                \exp_not:N \toprule
+                \exp_not:v { g__mpt_entete_#2_tl } \exp_not:N \\
+                \exp_not:N \midrule
+                \exp_not:N \endhead
+                \exp_not:N \bottomrule
+                \exp_not:N \endlastfoot
+                \exp_not:v { g__mpt_corps_#2_tl }
+                \exp_not:N \end { longtable }
+              }
+            \tl_use:N \l__mpt_corps_tl
+          }
+          { \__mpt_inconnue:n {#2} }
+        \group_end:
+      }
+
+    % --- Figures --------------------------------------------------------------------------
+    \cs_new:Npn \mptchemin #1
+      {
+        \tl_if_exist:cTF { g__mpt_fig_#1_tl }
+          { \mptracine / \tl_use:c { g__mpt_fig_#1_tl } }
+          { cle-inconnue-#1 }
+      }
+    \NewDocumentCommand \mptlegende { m }
+      {
+        \tl_if_exist:cTF { g__mpt_legende_#1_tl }
+          { \tl_use:c { g__mpt_legende_#1_tl } }
+          { \__mpt_inconnue:n {#1} }
+      }
+    \NewDocumentCommand \mptfigure { O{} m }
+      {
+        \tl_if_exist:cTF { g__mpt_fig_#2_tl }
+          {
+            \group_begin:
+            \keys_set:nn { mpt } {#1}
+            \__mpt_figure:nV {#2} \l__mpt_position_tl
+            \group_end:
+          }
+          { \__mpt_inconnue:n {#2} }
+      }
+    \prg_generate_conditional_variant:Nnn \tl_if_blank:n { v } { T , F , TF }
+    \cs_new_protected:Npn \__mpt_figure:nn #1#2
+      {
+        \begin { figure } [#2]
+          \centering
+          \__mpt_image:n {#1}
+          \tl_if_blank:vF { g__mpt_legende_#1_tl }
+            { \caption { \tl_use:c { g__mpt_legende_#1_tl } } }
+          \label { fig:#1 }
+        \end { figure }
+      }
+    \cs_generate_variant:Nn \__mpt_figure:nn { nV }
+    \cs_new_protected:Npn \__mpt_image:n #1
+      {
+        \str_case_e:nnF { \tl_use:c { g__mpt_ext_#1_tl } }
+          {
+            { pdf_tex }
+              {
+                \group_begin:
+                \tl_set:Nx \l__mpt_texte_tl { \mptchemin {#1} }
+                \__mpt_dossier_de:V \l__mpt_texte_tl
+                \cs_set:Npx \svgwidth { \l__mpt_largeur_tl }
+                \exp_args:NV \input \l__mpt_texte_tl
+                \group_end:
+              }
+            { svg }
+              {
+                \cs_if_exist:NTF \includesvg
+                  { \__mpt_inclure:Nn \includesvg {#1} }
+                  { \textbf { \textcolor { red } { SVG~:~charger~le~paquet~svg } } }
+              }
+          }
+          { \__mpt_inclure:Nn \includegraphics {#1} }
+      }
+    % \includegraphics[width=...]{chemin}, avec le chemin et la largeur déjà développés.
+    \cs_new_protected:Npn \__mpt_inclure:Nn #1#2
+      {
+        \tl_set:Nx \l_tmpa_tl
+          {
+            \exp_not:N #1
+              [ width = \exp_not:V \l__mpt_largeur_tl ] { \mptchemin {#2} }
+          }
+        \tl_use:N \l_tmpa_tl
+      }
+    % Une figure pdf_tex d'Inkscape appelle son PDF par son seul nom : on donne son dossier.
+    \cs_new_protected:Npn \__mpt_dossier_de:n #1
+      {
+        \seq_set_split:Nnn \l_tmpa_seq { / } {#1}
+        \seq_pop_right:NN \l_tmpa_seq \l_tmpa_tl
+        \tl_set:Nx \l_tmpb_tl { \seq_use:Nn \l_tmpa_seq { / } / }
+        \exp_args:Nx \graphicspath { { \l_tmpb_tl } }
+      }
+    \cs_generate_variant:Nn \__mpt_dossier_de:n { V }
+
+    % --- Conformité -----------------------------------------------------------------------
+    % Lit {valeur} : une clé de ce fichier, ou un nombre écrit à la main.
+    \cs_new_protected:Npn \__mpt_lire:n #1
+      {
+        \tl_if_exist:cTF { g__mpt_x_#1_tl }
+          {
+            \tl_set:Nv \l__mpt_x_tl { g__mpt_x_#1_tl }
+            \tl_set:Nv \l__mpt_u_tl { g__mpt_u_#1_tl }
+            \tl_set:Nv \l__mpt_unite_tl { g__mpt_unite_#1_tl }
+            \tl_if_blank:VT \l__mpt_u_tl { \tl_set:Nn \l__mpt_u_tl { 0 } }
+          }
+          {
+            \tl_set:Nn \l__mpt_x_tl {#1}
+            \tl_set:Nn \l__mpt_u_tl { 0 }
+            \tl_clear:N \l__mpt_unite_tl
+          }
+      }
+    \cs_new_protected:Npn \__mpt_decider:nn #1#2
+      {
+        \tl_set:Nx \l__mpt_texte_tl
+          { \fp_eval:n { \l__mpt_k_fp * ( \l__mpt_u_tl ) } }
+        \str_case:nnF {#1}
+          {
+            { < } { \__mpt_comparer:nnn { + } { < } {#2} }
+            { <= } { \__mpt_comparer:nnn { + } { <= } {#2} }
+            { > } { \__mpt_comparer:nnn { - } { > } {#2} }
+            { >= } { \__mpt_comparer:nnn { - } { >= } {#2} }
+          }
+          {
+            \msg_error:nnn { mpt } { operateur } {#1}
+            \bool_set_false:N \l__mpt_conforme_bool
+          }
+      }
+    \cs_new_protected:Npn \__mpt_comparer:nnn #1#2#3
+      {
+        \bool_set:Nn \l__mpt_conforme_bool
+          { \fp_compare_p:n { ( \l__mpt_x_tl ) #1 ( \l__mpt_texte_tl ) #2 ( #3 ) } }
+      }
+    \cs_new_protected:Npn \__mpt_ecrire_lue:n #1
+      {
+        \tl_if_exist:cTF { g__mpt_x_#1_tl }
+          { \__mpt_ecrire:VVV \l__mpt_x_tl \l__mpt_u_tl \l__mpt_unite_tl }
+          { \__mpt_nombre_seul:n {#1} }
+      }
+    \cs_generate_variant:Nn \__mpt_ecrire:nnn { VVV }
+    \cs_new_protected:Npn \__mpt_montrer:nn #1#2
+      {
+        \bool_if:NTF \l__mpt_conforme_bool
+          { \__mpt_ecrire_lue:n {#1} }
+          { \textbf { \textcolor { red } { \__mpt_ecrire_lue:n {#1} } } }
+      }
+    \cs_new_protected:Npn \__mpt_statut:
+      {
+        \bool_if:NTF \l__mpt_conforme_bool
+          { conforme }
+          { \textbf { \textcolor { red } { non~conforme } } }
+      }
+    \NewDocumentCommand \mptconforme { O{} m m m }
+      {
+        \group_begin:
+        \keys_set:nn { mpt } {#1}
+        \__mpt_lire:n {#2}
+        \__mpt_decider:nn {#3} {#4}
+        \__mpt_montrer:nn {#2} {}
+        \group_end:
+      }
+    \NewDocumentCommand \mptstatut { O{} m m m }
+      {
+        \group_begin:
+        \keys_set:nn { mpt } {#1}
+        \__mpt_lire:n {#2}
+        \__mpt_decider:nn {#3} {#4}
+        \__mpt_statut:
+        \group_end:
+      }
+    \cs_new_protected:Npn \__mpt_entre:nn #1#2
+      {
+        \__mpt_decider:nn { >= } {#1}
+        \bool_if:NT \l__mpt_conforme_bool { \__mpt_decider:nn { <= } {#2} }
+      }
+    \NewDocumentCommand \mptconformeentre { O{} m m m }
+      {
+        \group_begin:
+        \keys_set:nn { mpt } {#1}
+        \__mpt_lire:n {#2}
+        \__mpt_entre:nn {#3} {#4}
+        \__mpt_montrer:nn {#2} {}
+        \group_end:
+      }
+    \NewDocumentCommand \mptstatutentre { O{} m m m }
+      {
+        \group_begin:
+        \keys_set:nn { mpt } {#1}
+        \__mpt_lire:n {#2}
+        \__mpt_entre:nn {#3} {#4}
+        \__mpt_statut:
+        \group_end:
+      }
+
+    % --- Traçabilité ----------------------------------------------------------------------
+    \NewDocumentCommand \mptsources { }
+      {
+        \par \noindent \textbf { Données~primaires }
+        \seq_if_empty:NTF \g__mpt_primaires_seq
+          { \par \noindent aucune~page~du~cahier~de~labo. }
+          {
+            \begin { itemize }
+              \seq_map_inline:Nn \g__mpt_primaires_seq { \item ##1 }
+            \end { itemize }
+          }
+        \par \noindent \textbf { Post-traitements }
+        \begin { itemize }
+          \seq_map_inline:Nn \g__mpt_traitements_seq { \item ##1 }
+        \end { itemize }
+      }
+  }
+\ExplSyntaxOff

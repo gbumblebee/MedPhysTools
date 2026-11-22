@@ -176,3 +176,26 @@ def test_des_unites_inconnues_de_la_page_sont_remplacees_et_signalees(
     assert espace.enregistrer_maintenant()
     colonnes = relue(espace).grandeur("profils_dicom_CT").colonnes
     assert [c.unite for c in colonnes] == ["mm", "1"]
+
+
+def test_une_capture_svg_des_notes_apparait_dans_le_pdf_du_cahier(
+    qtbot, espace, editeur, scanner_montre, tmp_path
+):
+    from pypdf import PdfReader
+
+    from medphystools.interface.export_pdf import exporter_pdf
+    from medphystools.interface.photos import charger_image
+
+    visu = scanner_montre
+    visu.ajouter_roi(
+        ROI("insert", "sphere", centre_mm=visu.position_mm(), rayon_mm=4.0)
+    )
+    visu.mesures.bouton_capture.click()
+    assert espace.enregistrer_maintenant()
+    (piece,) = espace.pieces.pieces
+    image = charger_image(espace.pieces.emplacement(piece.chemin), 1600)
+    assert not image.isNull() and image.width() > 100
+    chemin = tmp_path / "page.pdf"
+    assert exporter_pdf(espace.archive, [espace.page.id], chemin)
+    images = [img for page in PdfReader(chemin).pages for img in page.images]
+    assert images

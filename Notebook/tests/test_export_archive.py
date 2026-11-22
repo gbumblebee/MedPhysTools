@@ -42,6 +42,12 @@ ETUDE = "1.2.826.0.1.3680043.8.498.1"
 SERIE = "1.2.826.0.1.3680043.8.498.1.2.3.4.5.6.7.8.9.10.11.12.13.14.15"
 
 
+@pytest.fixture(autouse=True)
+def _application_qt(qapp):
+    """Qt écrit le PDF : il lui faut une application, même si le test est lancé seul."""
+    return qapp
+
+
 @pytest.fixture
 def arc(tmp_path):
     return Archive.creer(tmp_path / "A", "CHU X", "Resp.", date(2026, 11, 1))
@@ -427,3 +433,41 @@ def test_l_uid_le_plus_long_tient_sur_une_ligne_du_pdf(arc, tmp_path):
 def test_sans_fichier_pas_de_liste_de_pieces(arc):
     html = page_en_html(arc, page_tableau(arc, 2, 2), SansImages())
     assert "Pièces jointes" not in html
+
+
+def test_le_sommaire_numerote_les_pages_et_y_mene_par_un_lien(arc, tmp_path):
+    from pypdf import PdfReader
+
+    ids = [page_tableau(arc, 2, 200 if n == 1 else 2, f"Titre {n}") for n in range(3)]
+    chemin = tmp_path / "c.pdf"
+    assert exporter_pdf(arc, ids, chemin)
+    lecteur = PdfReader(chemin)
+    textes = [" ".join(page.extract_text().split()) for page in lecteur.pages]
+    debuts = {
+        n: next(i for i, t in enumerate(textes) if t.lstrip().startswith(f"Titre {n}"))
+        for n in range(3)
+    }
+    # La page 1 a un long tableau : la page 2 commence plus loin.
+    assert debuts[2] > debuts[1] + 1
+    sommaire = textes[0]
+    assert "Créée le" in sommaire
+    for n, rang in debuts.items():
+        # Chaque ligne : la feuille où commence la page, ses deux dates, puis son titre.
+        assert (
+            f"{rang + 1} 14/11/2026 09:30 14/11/2026 09:30 Titre {n} {ids[n]}"
+            in sommaire
+        )
+    # Chaque titre du sommaire est un lien qui mène au début de sa page.
+    liens = [a.get_object() for a in lecteur.pages[0].get("/Annots", [])]
+    assert len(liens) == 3
+    feuilles = [page.indirect_reference for page in lecteur.pages]
+    # De haut en bas du sommaire : Titre 0, puis 1, puis 2.
+    liens.sort(key=lambda lien: -float(lien["/Rect"][3]))
+    cibles = [feuilles.index(lien["/Dest"][0]) for lien in liens]
+    assert cibles == [debuts[n] for n in range(3)]
+    # Et le lecteur de PDF montre un signet par page.
+    signets = [
+        (s.title, lecteur.get_destination_page_number(s)) for s in lecteur.outline
+    ]
+    assert [rang for _titre, rang in signets] == [debuts[n] for n in range(3)]
+    assert signets[0][0].endswith("Titre 0")

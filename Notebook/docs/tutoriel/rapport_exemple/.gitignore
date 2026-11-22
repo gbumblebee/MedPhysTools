@@ -1,0 +1,12 @@
+# Produits par exporter_valeurs.py et par la compilation : rien de tout cela n'est une source.
+valeurs.tex
+valeurs.json
+figures/
+*.aux
+*.log
+*.out
+*.pdf
+*.toc
+*.fdb_latexmk
+*.fls
+*.synctex.gz

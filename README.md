@@ -16,7 +16,8 @@ The first and only application so far is **MedPhysNotebook**, a local laboratory
 - **Keeps raw data traceable**: an archive is a self-contained folder with a full version history, and any change to a validated page requires a written reason.
 - **Imports DICOM** as they are (phantoms, QC) or pseudonymised, and includes a viewer: linked slices, CT with dose, PET or SPECT overlay, RT structures, 1D profiles, ROIs with their statistics, annotations and SVG snapshots.
 - **Opens the same viewer from Python or Jupyter** with `visualiser(...)`, and reads back the cursor position, ROIs and profiles drawn in the window.
-- **Finds and shares**: search by tag, date, machine or text, and export the notebook to PDF.
+- **Finds and shares**: search by tag, date, machine or text, and export the notebook to PDF with a linked table of contents.
+- **Feeds LaTeX reports**: values, tables and figures exported with their uncertainty, conformity checks and data provenance.
 
 It needs no server, no database to install and no open network port, so that it can suit a hospital computer.
 
@@ -130,6 +131,26 @@ v.capturer_svg("figure.svg")              # slice with editable annotations
 
 In Jupyter, the window stays open while you keep working (`visualiser` turns on `%gui qt` itself). In a script, the call returns when the window is closed.
 
+### Write a LaTeX report without copying numbers by hand
+
+```python
+from medphystools.latex import RapportLatex
+
+r = RapportLatex()                                  # paths relative to this script
+r.valeur("activite", page.mesures["activite"])      # a notebook value, with its source page
+r.valeur("contraste", 0.82, 0.03)                   # value and U (k = 2 by default)
+r.tableau("profil", df)                             # a DataFrame: column u_X is the uncertainty of X
+r.figure("fig_profil", "figures/profil.pdf", legende="Dose profile")
+r.ecrire("report/valeurs.tex", rapport="report/rapport.tex")   # also reports what changed
+```
+
+```latex
+\input{valeurs}                                     % in the preamble
+\mptval{activite} \mptval[k=1, relatif]{activite}   % 100,0 ± 2,0 MBq | 100,0 MBq ± 1,0 %
+\mptconforme{contraste}{>=}{0.7}                    % bold red if it fails, uncertainty included
+\mpttab{profil} \mptfigure{fig_profil} \mptsources  % table, figure, data provenance
+```
+
 ### Review the history of a page
 
 ```python
@@ -147,6 +168,7 @@ for entry in page.historique():
 All of these are in French:
 
 - [Tutorial notebook: reading an archive from Python](Notebook/docs/tutoriel/lire_une_archive.ipynb)
+- [Writing a LaTeX report with the exported values](Notebook/docs/tutoriel/rapport_latex.md), with a [complete example](Notebook/docs/tutoriel/rapport_exemple)
 - [Archive file format](Notebook/src/medphystools/FORMAT.md)
 - [Uncertainty calculation method](Notebook/docs/incertitudes.md)
 - [Custom imports for instrument exports](Notebook/docs/imports-personnalises.md)

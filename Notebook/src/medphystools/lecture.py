@@ -60,11 +60,14 @@ class MesureLue:
         budget: Budget,
         horodatage: datetime | None = None,
         commentaire: str = "",
+        origine: PageLue | None = None,
     ) -> None:
         self.nom = nom
         self.budget = budget
         self.horodatage = horodatage
         self.commentaire = commentaire
+        # La page d'où vient la mesure : un rapport s'en sert pour citer ses sources.
+        self.origine = origine
 
     @property
     def valeur(self) -> float:
@@ -84,7 +87,11 @@ class MesureLue:
     def en(self, unite: str) -> MesureLue:
         """Renvoie la même mesure dans une autre unité, sans perdre les corrélations."""
         return MesureLue(
-            self.nom, self.budget.en(unite), self.horodatage, self.commentaire
+            self.nom,
+            self.budget.en(unite),
+            self.horodatage,
+            self.commentaire,
+            self.origine,
         )
 
     def elargie(self, k: float = 2.0) -> float:
@@ -114,10 +121,16 @@ class Mesures(Mapping[str, "MesureLue | Identifiant | Tableau | Fichier"]):
     dans la page.
     """
 
-    def __init__(self, page: Page, communes: InfluencesCommunes | None = None) -> None:
+    def __init__(
+        self,
+        page: Page,
+        communes: InfluencesCommunes | None = None,
+        origine: PageLue | None = None,
+    ) -> None:
         self._page = page
         self._communes = communes or InfluencesCommunes()
         self._lues: dict[str, MesureLue] = {}
+        self._origine = origine
 
     def __getitem__(self, nom: str) -> MesureLue | Identifiant | Tableau | Fichier:
         if nom in self._lues:
@@ -128,12 +141,15 @@ class Mesures(Mapping[str, "MesureLue | Identifiant | Tableau | Fichier"]):
                 grandeur.valeur, grandeur.unite, grandeur.composantes, self._communes
             )
             self._lues[nom] = MesureLue(
-                nom, budget, grandeur.horodatage, grandeur.commentaire
+                nom, budget, grandeur.horodatage, grandeur.commentaire, self._origine
             )
             return self._lues[nom]
         if isinstance(grandeur, (GrandeurDerivee, Indicateur)):
             self._lues[nom] = MesureLue(
-                nom, grandeur.budget(), commentaire=grandeur.commentaire
+                nom,
+                grandeur.budget(),
+                commentaire=grandeur.commentaire,
+                origine=self._origine,
             )
             return self._lues[nom]
         return grandeur
@@ -219,8 +235,80 @@ class PageLue:
         self.statut = page.statut
         self.onglets = page.onglets
         self._communes = InfluencesCommunes()
-        self.mesures = Mesures(page, self._communes)
+        self.archive = archive
+        self.mesures = Mesures(page, self._communes, self)
         self.fichiers = FichiersLus(archive, page)
+
+    @property
+    def dossier(self) -> Path:
+        """Le dossier de la page dans l'archive."""
+        return self.archive.racine / "pages" / self.id
+
+    @property
+    def creee_le(self) -> datetime:
+        """La date de création de la page : son premier enregistrement."""
+        historique = self.historique()
+        return historique[0].date if historique else self.date_saisie
+
+    @property
+    def modifiee_le(self) -> datetime:
+        """La date de la dernière version de la page."""
+        historique = self.historique()
+        return historique[-1].date if historique else self.date_saisie
+
+    def tableau_avec_incertitudes(self, nom: str) -> pd.DataFrame:
+        """Relit un tableau avec l'incertitude-type composée de chaque cellule numérique.
+
+        Chaque colonne numérique `X` est suivie de `u_X`, son incertitude-type (k = 1), qui
+        combine les composantes de la colonne et celles de la ligne. Les colonnes
+        d'incertitude de la page n'apparaissent pas : elles sont dans `u_X`. Une colonne
+        calculée garde l'incertitude de son calcul. Les unités sont dans `attrs["unites"]`.
+        """
+        description = self.contenu.grandeur(nom)
+        if not isinstance(description, Tableau):
+            raise ValueError(f"« {nom} » n'est pas un tableau.")
+        donnees = self.tableau(nom)
+        unites = dict(donnees.attrs["unites"])
+        resultat = pd.DataFrame(index=donnees.index)
+        sorties: dict[str, str] = {}
+        incertitudes = {
+            c.nom for c in description.colonnes if c.nature == "incertitude"
+        }
+        calculees = {
+            g.nom: g
+            for g in self.contenu.mesures
+            if isinstance(g, ColonneCalculee) and nom in g.tableaux
+        }
+        for colonne in donnees.columns:
+            if colonne in incertitudes:
+                continue
+            resultat[colonne] = donnees[colonne]
+            sorties[colonne] = unites.get(colonne, "")
+            cible = next((c for c in description.colonnes if c.nom == colonne), None)
+            if isinstance(cible, ColonneNumerique):
+                resultat[f"u_{colonne}"] = [
+                    float("nan")
+                    if math.isnan(float(donnees[colonne].iloc[ligne]))
+                    else self.cellule(nom, colonne, ligne).elargie(1.0)
+                    for ligne in range(len(donnees))
+                ]
+            elif colonne in calculees:
+                types = list(calculees[colonne].incertitudes_types)
+                types += [None] * (len(donnees) - len(types))
+                resultat[f"u_{colonne}"] = [
+                    float("nan") if u is None else u for u in types[: len(donnees)]
+                ]
+            else:
+                continue
+            sorties[f"u_{colonne}"] = sorties[colonne]
+        resultat.attrs["unites"] = sorties
+        resultat.attrs["k"] = 1.0
+        resultat.attrs["origine"] = {
+            "archive": str(self.archive.racine),
+            "page": self.id,
+            "tableau": nom,
+        }
+        return resultat
 
     def tableau(self, nom: str) -> pd.DataFrame:
         """Relit un tableau en DataFrame, avec ses unités dans `attrs["unites"]`.
@@ -247,6 +335,12 @@ class PageLue:
             valeurs += [float("nan")] * (len(donnees) - len(valeurs))
             donnees[grandeur.nom] = valeurs
             donnees.attrs["unites"][grandeur.nom] = grandeur.unite
+        # D'où vient ce tableau : un rapport LaTeX y reprend les incertitudes de la page.
+        donnees.attrs["origine"] = {
+            "archive": str(self._archive.racine),
+            "page": self.id,
+            "tableau": nom,
+        }
         return donnees
 
     def cellule(self, tableau: str, colonne: str, ligne: int) -> MesureLue:
