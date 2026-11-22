@@ -24,3 +24,21 @@ def pytest_runtest_teardown() -> None:
     """Libère les cycles d'objets si l'interface a coupé le ramasse-miettes automatique."""
     if not gc.isenabled() and gc.get_count()[0] > gc.get_threshold()[0]:
         gc.collect()
+
+
+@pytest.fixture(autouse=True)
+def _reponse_devant_un_patient(request, monkeypatch):
+    """Une boîte modale bloquerait la suite : devant un patient, les tests pseudonymisent.
+
+    C'est le bouton par défaut de la vraie question. Un test qui veut une autre réponse la
+    remplace par la sienne ; la vraie question se teste à part, en simulant ses boutons.
+    """
+    if "vraie_question_patient" in request.keywords:
+        return
+    from medphystools.interface import onglet_dicom  # noqa: PLC0415
+
+    monkeypatch.setattr(
+        onglet_dicom.EditeurDicom,
+        "_decider_devant_un_patient",
+        lambda _editeur, _balises: "pseudonymise",
+    )

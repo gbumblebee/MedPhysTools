@@ -1,4 +1,7 @@
-"""Onglet DICOM : importer des séries, en pseudonymisant par défaut, et les regarder.
+"""Onglet DICOM : importer des séries, telles quelles ou pseudonymisées, et les regarder.
+
+Par défaut, les fichiers sont conservés tels quels : un CQ garde le nom de son fantôme. Si
+leurs balises ressemblent à celles d'un patient, l'import demande s'il faut pseudonymiser.
 
 Les modules de lecture DICOM ne se chargent qu'à l'ouverture de cet onglet : ils sont lourds et
 la plupart des pages n'en ont pas besoin. Lire ou importer se fait dans des fils de travail,
@@ -6,9 +9,14 @@ pour que l'interface reste utilisable pendant une grosse série.
 """
 
 import contextlib
+import json
+import math
+import shutil
+import tempfile
 import threading
 import weakref
 from collections.abc import Callable, Sequence
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -43,7 +51,7 @@ from PySide6.QtWidgets import (
 )
 
 from medphystools.archive import Archive
-from medphystools.edition import Grandeur
+from medphystools.edition import Grandeur, nom_libre, suggerer_nom
 from medphystools.fichiers import ETATS_ALERTE
 from medphystools.interface.messages import message_erreur
 from medphystools.interface.onglet_fichiers import LienFichier
@@ -63,10 +71,13 @@ from medphystools.page import (
 )
 
 if TYPE_CHECKING:
+    import pandas as pd
+
     from medphystools.dicom import ExamenFichiers
+    from medphystools.outils_image import ROI, Profil, StatistiquesROI
 
 _COLONNES = (
-    "Nom",
+    "Identifiant",
     "Modalité",
     "Fichiers",
     "Traitement",
@@ -76,6 +87,42 @@ _COLONNES = (
 )
 _NOM, _MODALITE, _FICHIERS, _TRAITEMENT, _ETAT, _PACS, _COMMENTAIRE = range(7)
 _REFERENCE = "reference"
+_AUTOMATIQUE = "automatique"
+_AUCUNE = "aucune"
+_STATISTIQUES_ROI = ("moyenne", "ecart_type", "minimum", "maximum")
+# Ce que le registre d'unités ne connaît pas : un comptage, un SUV, une valeur sans unité.
+_UNITES_REMPLACEES = {"coups": "1", "": "1", "SUV (g/mL)": "g/mL"}
+
+
+def _unites_de_page(unites: dict[str, str]) -> tuple[dict[str, str], str]:
+    """Des unités acceptées par une page, et la note qui garde celles d'origine."""
+    from medphystools.unites import verifier_unite  # noqa: PLC0415
+
+    resultat = {}
+    remplacees = []
+    for cle, unite in unites.items():
+        if verifier_unite(unite).valide:
+            resultat[cle] = unite
+            continue
+        resultat[cle] = _UNITES_REMPLACEES.get(unite, "1")
+        remplacees.append(f"{unite or 'sans unité'} écrit {resultat[cle]}")
+    note = f" ({', '.join(dict.fromkeys(remplacees))})" if remplacees else ""
+    return resultat, note
+
+
+def _texte_valeur(valeur: float | None) -> str:
+    if valeur is None or math.isnan(valeur):
+        return ""
+    return f"{valeur:.10g}"
+
+
+def _lignes_de_texte(tableau: "pd.DataFrame") -> list[list[str]]:
+    return [
+        [_texte_valeur(float(v)) for v in ligne]
+        for ligne in tableau.itertuples(index=False)
+    ]
+
+
 _MESSAGE_CHOISIR = "Choisissez une série pour l'afficher."
 # Revenir vite sur l'onglet évite une relecture. Passé ce délai, la mémoire revient au système.
 DELAI_LIBERATION_MS = 30_000
@@ -133,7 +180,9 @@ class PanneauSerie(QWidget):
         assurer_ramasse_miettes_principal()
         self._generation = 0
         self.en_cours = False
-        self._demande: tuple[Archive, Fichier, tuple[Fichier, ...]] | None = None
+        self._demande: tuple[Archive, Fichier, tuple[Fichier, ...], object] | None = (
+            None
+        )
         self._fil_occupe = False
         self._a_relancer = False
         self._signaux = _Signaux(self)
@@ -154,9 +203,14 @@ class PanneauSerie(QWidget):
         disposition.addWidget(self.visualiseur, stretch=1)
 
     def montrer(
-        self, archive: Archive, fichier: Fichier | None, voisins: Sequence[Fichier]
+        self,
+        archive: Archive,
+        fichier: Fichier | None,
+        voisins: Sequence[Fichier],
+        superposee: Fichier | str = "automatique",
     ) -> None:
-        """Choisit la série à afficher. L'ancienne quitte la mémoire avant la lecture."""
+        """Choisit la série à afficher, et celle à superposer. L'ancienne quitte la mémoire
+        avant la lecture."""
         self._demande = None
         self.liberer()
         if fichier is None:
@@ -168,7 +222,7 @@ class PanneauSerie(QWidget):
                 "l'archive n'en a aucune image à afficher."
             )
             return
-        self._demande = (archive, fichier, tuple(voisins))
+        self._demande = (archive, fichier, tuple(voisins), superposee)
         self.recharger()
 
     def recharger(self) -> None:
@@ -239,6 +293,7 @@ class PanneauSerie(QWidget):
         archive: Archive,
         fichier: Fichier,
         voisins: tuple[Fichier, ...],
+        superposee: Fichier | str,
     ) -> None:
         from medphystools.dicom import LectureAnnulee  # noqa: PLC0415
         from medphystools.volumes import assembler_contenu  # noqa: PLC0415
@@ -248,7 +303,7 @@ class PanneauSerie(QWidget):
 
         try:
             contenu = assembler_contenu(
-                fichier, voisins, archive.emplacement_fichier, annule
+                fichier, voisins, archive.emplacement_fichier, annule, superposee
             )
         except LectureAnnulee:
             pass
@@ -281,6 +336,8 @@ class PanneauSerie(QWidget):
             contenu.dose,
             contenu.balises,
             contenu.remarques,
+            forcer=self.visualiseur.case_forcer.isChecked(),
+            nom_superposition=contenu.nom_superposition,
         )
         if not self.isVisible():
             self._minuteur.start(DELAI_LIBERATION_MS)
@@ -318,8 +375,8 @@ class EditeurDicom(EditeurOnglet):
         self._signaux.empreinte.connect(self._empreinte_calculee)
 
         self.choix_mode = QComboBox()
-        self.choix_mode.addItem("Pseudonymiser (recommandé)", "pseudonymise")
-        self.choix_mode.addItem("Fantôme : conserver tel quel", "fantome")
+        self.choix_mode.addItem("Conserver tel quel (CQ, fantôme)", "fantome")
+        self.choix_mode.addItem("Pseudonymiser (données de patient)", "pseudonymise")
         self.choix_mode.addItem("Référence : UID seuls, sans copie", _REFERENCE)
         self.choix_mode.setToolTip("Ce qui est fait des prochains fichiers importés")
         self.bouton_fichiers = QPushButton("Importer des fichiers…")
@@ -368,9 +425,25 @@ class EditeurDicom(EditeurOnglet):
         self.table.setMinimumHeight(130)
 
         self.panneau = PanneauSerie()
+        self.panneau.visualiseur.mesures.definir_enregistreur(self)
+        self.choix_superposition = QComboBox()
+        self.choix_superposition.setToolTip(
+            "La série posée en couleur sur l'image choisie : dose, TEP, TEMP…"
+        )
+        self.choix_superposition.activated.connect(self._superposition_choisie)
+        ligne_superposition = QHBoxLayout()
+        ligne_superposition.setContentsMargins(0, 0, 0, 0)
+        ligne_superposition.addWidget(QLabel("Superposer"))
+        ligne_superposition.addWidget(self.choix_superposition, stretch=1)
+        ligne_superposition.addStretch(2)
+        bas = QWidget()
+        disposition_bas = QVBoxLayout(bas)
+        disposition_bas.setContentsMargins(0, 0, 0, 0)
+        disposition_bas.addLayout(ligne_superposition)
+        disposition_bas.addWidget(self.panneau, stretch=1)
         separation = QSplitter(Qt.Orientation.Vertical)
         separation.addWidget(self.table)
-        separation.addWidget(self.panneau)
+        separation.addWidget(bas)
         separation.setStretchFactor(0, 1)
         separation.setStretchFactor(1, 6)
         separation.setSizes([150, 700])
@@ -402,6 +475,7 @@ class EditeurDicom(EditeurOnglet):
             else:
                 self._conservees.append(reference)
         self._remplir()
+        self._remplir_superpositions()
         self._verifier_en_arriere_plan([lien.fichier for lien in self.liens])
 
     def _etat_connu(self, fichier: Fichier) -> str:
@@ -545,12 +619,166 @@ class EditeurDicom(EditeurOnglet):
         ]
         return [lien.fichier for lien in self.liens] + autres
 
+    def _fichier_choisi(self) -> Fichier | None:
+        rang = self.table.currentRow()
+        return self.liens[rang].fichier if 0 <= rang < len(self.liens) else None
+
+    def _remplir_superpositions(self) -> None:
+        """Les séries que l'on peut poser sur l'image choisie : les autres copies."""
+        choisie = self.choix_superposition.currentData()
+        fichier = self._fichier_choisi()
+        self.choix_superposition.clear()
+        self.choix_superposition.addItem(
+            "Automatique : dose de même repère", _AUTOMATIQUE
+        )
+        self.choix_superposition.addItem("Aucune", _AUCUNE)
+        for autre in self._voisins():
+            if autre.dicom is not None and (
+                fichier is None or autre.nom != fichier.nom
+            ):
+                self.choix_superposition.addItem(
+                    f"{autre.nom} : {autre.dicom.resume}", autre.nom
+                )
+        rang = self.choix_superposition.findData(choisie)
+        self.choix_superposition.setCurrentIndex(max(rang, 0))
+
+    def superposition_choisie(self) -> Fichier | str:
+        cle = self.choix_superposition.currentData() or _AUTOMATIQUE
+        if cle in (_AUTOMATIQUE, _AUCUNE):
+            return cle
+        return next((f for f in self._voisins() if f.nom == cle), _AUTOMATIQUE)
+
+    def _superposition_choisie(self, _rang: int) -> None:
+        self._selection_changee()
+
     def _selection_changee(self) -> None:
         if self._remplissage or self.archive is None:
             return
-        rang = self.table.currentRow()
-        fichier = self.liens[rang].fichier if 0 <= rang < len(self.liens) else None
-        self.panneau.montrer(self.archive, fichier, self._voisins())
+        self._remplir_superpositions()
+        self.panneau.montrer(
+            self.archive,
+            self._fichier_choisi(),
+            self._voisins(),
+            self.superposition_choisie(),
+        )
+
+    # --- Mesures du visualiseur dans la page ----------------------------------------------
+
+    def _serie_affichee(self) -> str:
+        demande = self.panneau._demande
+        return demande[1].nom if demande is not None else "DICOM"
+
+    def _serie_en_nom(self) -> str:
+        return suggerer_nom(self._serie_affichee()) or "dicom"
+
+    def enregistrer_profils(self, profils: Sequence["Profil"]) -> str:
+        """Les profils vont dans un tableau de la page, avec un onglet de graphes."""
+        from medphystools.importation import (  # noqa: PLC0415
+            Grille,
+            decouper_entete,
+            noms_uniques,
+        )
+        from medphystools.interface.onglets import TableauPropose  # noqa: PLC0415
+        from medphystools.outils_image import (  # noqa: PLC0415
+            profils_sur_distance_commune,
+        )
+
+        tableau = profils_sur_distance_commune(profils)
+        unites, notes = _unites_de_page(tableau.attrs["unites"])
+        entetes = [f"{nom} ({unites[nom]})" for nom in tableau.columns]
+        noms = noms_uniques([decouper_entete(e, i)[0] for i, e in enumerate(entetes)])
+        nom = nom_libre(f"profils_{self._serie_en_nom()}", self._noms_pris())
+        self.tableau_propose.emit(
+            TableauPropose(
+                "Profils DICOM",
+                nom,
+                Grille(entetes, _lignes_de_texte(tableau)),
+                f"profils sur la série {self._serie_affichee()}{notes}",
+                graphe_x=noms[0],
+                graphe_y=tuple(noms[1:]),
+            )
+        )
+        return (
+            f"Profils enregistrés dans le tableau « {nom} », avec un onglet de graphes."
+        )
+
+    def enregistrer_rois(
+        self,
+        rois: Sequence["ROI"],
+        lignes: Sequence[tuple["StatistiquesROI", "StatistiquesROI | None"]],
+    ) -> str:
+        """Les statistiques des ROI vont dans un tableau de la page, une ligne par ROI.
+
+        La colonne `definition` garde chaque ROI en JSON : `ROI.depuis_dict` la refait
+        depuis un script, sur la même série.
+        """
+        from medphystools.importation import Grille  # noqa: PLC0415
+        from medphystools.interface.onglets import TableauPropose  # noqa: PLC0415
+
+        image = lignes[0][0]
+        autre = next((a for _i, a in lignes if a is not None), None)
+        unites, notes = _unites_de_page(
+            {"image": image.unite, "autre": autre.unite if autre is not None else "1"}
+        )
+        entetes = [
+            "roi",
+            "forme",
+            "coupe",
+            "voxels (1)",
+            "volume (mL)",
+            *(f"{n} ({unites['image']})" for n in _STATISTIQUES_ROI),
+        ]
+        suffixe = (suggerer_nom(autre.source) or "superposition") if autre else ""
+        if autre is not None:
+            entetes += [f"{n}_{suffixe} ({unites['autre']})" for n in _STATISTIQUES_ROI]
+        entetes.append("definition")
+        contenu = []
+        for roi, (stat_image, stat_autre) in zip(rois, lignes, strict=True):
+            ligne = [
+                roi.nom,
+                roi.forme,
+                f"{roi.plan} {roi.indice + 1}" if roi.est_2d else "3D",
+                str(stat_image.nombre_voxels),
+                _texte_valeur(stat_image.volume_ml),
+                *(_texte_valeur(getattr(stat_image, n)) for n in _STATISTIQUES_ROI),
+            ]
+            if autre is not None:
+                ligne += [
+                    _texte_valeur(getattr(stat_autre, n)) if stat_autre else ""
+                    for n in _STATISTIQUES_ROI
+                ]
+            ligne.append(json.dumps(roi.vers_dict(), ensure_ascii=False))
+            contenu.append(ligne)
+        nom = nom_libre(f"roi_{self._serie_en_nom()}", self._noms_pris())
+        self.tableau_propose.emit(
+            TableauPropose(
+                "ROI DICOM",
+                nom,
+                Grille(entetes, contenu),
+                f"ROI sur la série {self._serie_affichee()}{notes}",
+            )
+        )
+        return f"Statistiques enregistrées dans le tableau « {nom} »."
+
+    def enregistrer_capture(self, chemin_svg: Path, titre: str) -> str:
+        """La capture rejoint les pièces jointes, et s'affiche dans l'onglet de notes."""
+        from medphystools.page import PhotoAnnotee  # noqa: PLC0415
+
+        if self.pieces is None:
+            raise ValueError("Cette page ne peut pas recevoir de pièce jointe.")
+        maintenant = datetime.now()
+        nom = f"capture_{self._serie_en_nom()}_{maintenant:%Y%m%d_%H%M%S}.svg"
+        with tempfile.TemporaryDirectory() as dossier:
+            copie = Path(dossier) / nom
+            shutil.copyfile(chemin_svg, copie)
+            piece = self.pieces.joindre(copie)
+        self.capture_proposee.emit(
+            PhotoAnnotee(
+                chemin=piece.chemin,
+                legende=f"{titre}, capturée le {maintenant:%d/%m/%Y %H:%M}",
+            )
+        )
+        return "Capture ajoutée à l'onglet de notes. Le fichier SVG se modifie dans Inkscape."
 
     # --- Import ---------------------------------------------------------------------------
 
@@ -577,19 +805,40 @@ class EditeurDicom(EditeurOnglet):
         )
         return noeud.strip() if accepte and noeud.strip() else None
 
-    def _confirmer_fantome(self, balises: Sequence[str]) -> bool:
-        """Un fichier tel quel garde ses balises : on ne le fait pas sans le dire."""
-        reponse = QMessageBox.warning(
-            self,
-            "Ces fichiers ressemblent à ceux d'un patient",
+    def choisir_mode(self, mode: str) -> None:
+        """Choisit ce qui sera fait des prochains fichiers importés."""
+        self.choix_mode.setCurrentIndex(self.choix_mode.findData(mode))
+
+    def _decider_devant_un_patient(self, balises: Sequence[str]) -> str | None:
+        """Un fichier gardé tel quel garde ses balises : on ne le fait pas sans le dire.
+
+        Renvoie `pseudonymise`, `fantome`, ou None pour annuler l'import.
+        """
+        boite = QMessageBox(self)
+        boite.setIcon(QMessageBox.Icon.Warning)
+        boite.setWindowTitle("Ces fichiers ressemblent à ceux d'un patient")
+        boite.setText(
             "Ces balises ressemblent à celles d'un patient : "
             + ", ".join(balises)
-            + ".\n\nConservés tels quels, ils entreraient dans l'archive avec ces données. "
-            "Les importer quand même comme fantôme ?",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
+            + ".\n\nConservés tels quels, ils entreraient dans l'archive avec ces "
+            "données. Pour un CQ ou un fantôme, on peut les garder."
         )
-        return reponse == QMessageBox.StandardButton.Yes
+        pseudonymiser = boite.addButton(
+            "Pseudonymiser", QMessageBox.ButtonRole.AcceptRole
+        )
+        garder = boite.addButton(
+            "Conserver tel quel", QMessageBox.ButtonRole.DestructiveRole
+        )
+        boite.addButton(QMessageBox.StandardButton.Cancel)
+        boite.setDefaultButton(pseudonymiser)
+        boite.exec()
+        cliquee = boite.clickedButton()
+        boite.deleteLater()
+        if cliquee is pseudonymiser:
+            return "pseudonymise"
+        if cliquee is garder:
+            return "fantome"
+        return None
 
     def _confirmer_retrait(self, nom: str) -> bool:
         reponse = QMessageBox.question(
@@ -663,14 +912,12 @@ class EditeurDicom(EditeurOnglet):
         if generation != self._generation_import:
             return
         examen, mode = resultat
-        if (
-            mode == "fantome"
-            and examen.balises_patient
-            and not self._confirmer_fantome(examen.balises_patient)
-        ):
-            self._occuper(False)
-            self._signaler("Import annulé : rien n'a été copié.")
-            return
+        if mode == "fantome" and examen.balises_patient:
+            mode = self._decider_devant_un_patient(examen.balises_patient)
+            if mode is None:
+                self._occuper(False)
+                self._signaler("Import annulé : rien n'a été copié.")
+                return
         _lancer(self._travail_import, generation, examen, mode, self._noms_pris())
 
     def _travail_import(

@@ -72,13 +72,21 @@ from medphystools.interface.onglet_tableau import EditeurTableau
 from medphystools.interface.onglets import (
     EditeurNotes,
     EditeurOnglet,
+    TableauPropose,
     creer_editeur,
     creer_onglet,
     types_disponibles,
 )
 from medphystools.interface.pieces import PiecesDeLaPage
 from medphystools.interface.texte_en_grand import afficher_en_grand
-from medphystools.page import Onglet, Page, PhotoAnnotee, Scalaire
+from medphystools.page import (
+    Onglet,
+    OngletGraphes,
+    Page,
+    PhotoAnnotee,
+    ReglagesGraphe,
+    Scalaire,
+)
 
 _DELAI_ENREGISTREMENT_MS = 800
 _FORMAT_DATE = "dd/MM/yyyy HH:mm"
@@ -556,6 +564,7 @@ class EspaceSaisie(QWidget):
         editeur.mesure_proposee.connect(self.ajouter_mesure_proposee)
         editeur.valeurs_importees.connect(self.ajouter_valeurs_importees)
         editeur.capture_proposee.connect(self.ajouter_capture)
+        editeur.tableau_propose.connect(self.ajouter_tableau_propose)
         if isinstance(editeur, EditeurScalaires):
             editeur.import_avec_tableau.connect(self._importer_dans_un_nouveau_tableau)
         if isinstance(editeur, EditeurTableau):
@@ -687,14 +696,25 @@ class EspaceSaisie(QWidget):
         )
 
     def _conflits(self) -> list[str]:
-        """Noms qui écraseraient une autre grandeur : rien n'est enregistré dans ce cas."""
+        """Noms qui écraseraient une autre grandeur : rien n'est enregistré dans ce cas.
+
+        L'identifiant d'une pièce jointe partage l'espace des noms de la page.
+        """
         if self.page is None:
             return []
-        return conflits_de_noms(
-            self.page.mesures,
-            [nom for e in self.editeurs() for nom in e.grandeurs_possedees()],
-            [grandeur for e in self.editeurs() for grandeur in e.grandeurs()],
-        )
+        possedees = [nom for e in self.editeurs() for nom in e.grandeurs_possedees()]
+        nouvelles = [grandeur for e in self.editeurs() for grandeur in e.grandeurs()]
+        conflits = conflits_de_noms(self.page.mesures, possedees, nouvelles)
+        noms = {g.nom for g in self.page.mesures if g.nom not in possedees}
+        noms |= {g.nom for g in nouvelles}
+        vus: set[str] = set()
+        for piece in self.pieces.pieces:
+            identifiant = piece.identifiant
+            if identifiant and (identifiant in noms or identifiant in vus):
+                if identifiant not in conflits:
+                    conflits.append(identifiant)
+            vus.add(identifiant)
+        return conflits
 
     def modifications_en_attente(self) -> bool:
         """Indique si l'écran diffère de la page enregistrée, ou s'il est invalide."""
@@ -932,6 +952,38 @@ class EspaceSaisie(QWidget):
             notes = self.ajouter_onglet("notes")
         notes.ajouter_photo(photo)
         self.onglets.setCurrentWidget(courant)
+
+    def ajouter_tableau_propose(self, proposition: TableauPropose) -> None:
+        """Range des résultats dans un nouvel onglet de tableau, et trace leur graphe.
+
+        Le tableau est enregistré tout de suite : un graphe ne montre que des colonnes
+        enregistrées. On reste sur l'onglet d'où viennent les résultats.
+        """
+        depart = self.onglets.currentWidget()
+        tableau = self.ajouter_onglet("tableau")
+        if not tableau.appliquer_grille(proposition.grille, proposition.origine):
+            return
+        tableau.champ_nom.setText(proposition.nom)
+        self.onglets.setTabText(self.onglets.indexOf(tableau), proposition.titre)
+        tableau.renommer(proposition.titre)
+        if proposition.graphe_x is not None and self.enregistrer_maintenant():
+            onglets = [editeur.valeur() for editeur in self.editeurs()]
+            graphe = self._ajouter_editeur(
+                OngletGraphes(
+                    id=nouvel_id_onglet(onglets),
+                    type="graphes",
+                    titre=f"Graphe {proposition.titre}",
+                    reglages=ReglagesGraphe(
+                        tableau=proposition.nom,
+                        x=proposition.graphe_x,
+                        y=proposition.graphe_y,
+                        barres=False,
+                    ),
+                )
+            )
+            graphe.modifie.emit()
+            self._sur_modification()
+        self.onglets.setCurrentWidget(depart)
 
     def ajouter_onglet(self, nom_type: str) -> EditeurOnglet:
         """Ajoute un onglet vide à la page et l'affiche."""

@@ -17,6 +17,7 @@ import tempfile
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal
 
 import numpy as np
 from pydicom.dataset import Dataset
@@ -994,6 +995,8 @@ class ContenuSerie:
     dose: Volume | None = None
     balises: list[tuple[str, str]] = field(default_factory=list)
     remarques: tuple[str, ...] = ()
+    # Le nom de la série superposée (`dose`), qui n'est pas forcément une dose : une TEP…
+    nom_superposition: str = ""
 
 
 _SANS_IMAGE = ("RTSTRUCT", "RTPLAN", "RTRECORD", "SR", "PR", "REG", "KO")
@@ -1004,12 +1007,14 @@ def assembler_contenu(
     voisins: Sequence[Fichier],
     emplacement: Callable[[Fichier], Path | None],
     annule: Callable[[], bool] | None = None,
+    superposee: Fichier | Literal["automatique", "aucune"] = "automatique",
 ) -> ContenuSerie:
-    """Prépare l'affichage d'une série : seuls les fichiers de même repère se superposent.
+    """Prépare l'affichage d'une série, avec ce qui partage son repère.
 
     Choisir une dose ou des structures les montre sur l'image de même repère, si la page en
-    contient une. Deux séries de repères différents ne sont jamais superposées : leurs
-    coordonnées ne se correspondent pas. Seules les séries affichées sont lues.
+    contient une. `superposee` choisit la série posée en couleur sur l'image : par défaut,
+    une dose de même repère. Une série choisie d'un autre repère est lue quand même : le
+    visualiseur ne la superpose que si l'on force. Seules les séries affichées sont lues.
     """
 
     def chemin_de(cible: Fichier) -> Path:
@@ -1064,14 +1069,33 @@ def assembler_contenu(
             volume = volume_pour_structures(structures)
     else:
         volume = volume_de(fichier)
-        if doses and modalite != "RTDOSE":
+        if superposee == "automatique" and doses and modalite != "RTDOSE":
             dose = volume_de(doses[0])
             remarques.append(f"Dose superposée : « {doses[0].nom} », de même repère.")
-    return ContenuSerie(volume, tuple(structures), dose, balises, tuple(remarques))
+    nom = ""
+    if isinstance(superposee, Fichier):
+        if superposee.dicom is None:
+            raise ErreurDicom("Cette série n'a pas de copie à superposer.")
+        dose = volume_de(superposee)
+        nom = superposee.nom
+    elif superposee == "aucune" and modalite != "RTDOSE":
+        dose = None
+    return ContenuSerie(volume, tuple(structures), dose, balises, tuple(remarques), nom)
 
 
 # --- Balises principales ------------------------------------------------------------------
 
+# Ce qui décrit l'examen : un fichier pseudonymisé n'en a plus, un fichier gardé tel quel
+# (fantôme, CQ) les montre, pour retrouver la bonne série.
+_BALISES_EXAMEN: tuple[tuple[str, str], ...] = (
+    ("PatientName", "Nom du patient"),
+    ("PatientID", "Identifiant du patient"),
+    ("StudyDate", "Date de l'étude"),
+    ("StudyDescription", "Description de l'étude"),
+    ("SeriesDescription", "Description de la série"),
+    ("SeriesNumber", "Numéro de série"),
+    ("ProtocolName", "Protocole"),
+)
 _BALISES_AFFICHEES: tuple[tuple[str, str], ...] = (
     ("Modality", "Modalité"),
     ("Manufacturer", "Fabricant"),
@@ -1107,12 +1131,14 @@ _BALISES_AFFICHEES: tuple[tuple[str, str], ...] = (
 
 
 def balises_principales(jeu: Dataset) -> list[tuple[str, str]]:
-    """Les balises techniques à afficher : une liste fermée, qui n'identifie personne.
+    """Les balises à afficher : une liste fermée, l'examen puis les données techniques.
 
-    Un fichier conservé tel quel ne montre donc pas non plus l'identité d'un patient.
+    Le nom du patient et les descriptions ne s'affichent que si le fichier les contient
+    encore : un fichier pseudonymisé ne les a plus, un fichier conservé tel quel (fantôme,
+    CQ) les montre.
     """
     resultat = []
-    for mot_cle, libelle in _BALISES_AFFICHEES:
+    for mot_cle, libelle in (*_BALISES_EXAMEN, *_BALISES_AFFICHEES):
         valeur = jeu.get(mot_cle)
         if valeur not in (None, ""):
             resultat.append((libelle, str(valeur)))

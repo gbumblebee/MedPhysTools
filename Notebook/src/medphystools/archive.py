@@ -57,7 +57,7 @@ from medphystools.index import (
     ResumePage,
     ValeursPossibles,
 )
-from medphystools.lecture import PageLue, ResultatsRecherche
+from medphystools.lecture import FichierTrouve, PageLue, ResultatsRecherche
 from medphystools.page import (
     MOTIF_ID_PAGE,
     MOTIF_MACHINE,
@@ -413,7 +413,15 @@ class Archive:
         return f"{date_mesure.date().isoformat()}_{_en_sujet(sujet)}_{numero:04d}"
 
     def _verifier_page(self, page: Page) -> None:
-        """Vérifie ce qui dépend de l'archive : machine déclarée et respect du gabarit."""
+        """Vérifie ce qui dépend de l'archive : machine déclarée et respect du gabarit.
+
+        La page doit aussi se relire : une page construite par `model_copy` échappe aux
+        règles du modèle, et ne serait plus lisible une fois écrite.
+        """
+        try:
+            depuis_json(vers_json(page))
+        except ValidationError as erreur:
+            raise PageRefusee(f"Page invalide, non enregistrée : {erreur}") from erreur
         if page.machine is not None and page.machine not in self.configuration.machines:
             raise PageRefusee(
                 f"Machine « {page.machine} » non déclarée dans l'archive : la déclarer d'abord."
@@ -756,12 +764,20 @@ class Archive:
         )
 
     def chemin_fichier(self, id_page: str, nom: str) -> Path:
-        """Renvoie le chemin d'un fichier brut, après avoir vérifié son empreinte.
+        """Renvoie le chemin d'un fichier brut ou d'une pièce jointe, après avoir vérifié son
+        empreinte.
 
-        Lève `FichierManquant` ou `FichierAltere` sans rien écrire dans l'archive. Une
+        `nom` est le nom d'un fichier brut ou l'identifiant d'une pièce jointe. Lève
+        `FichierManquant` ou `FichierAltere` sans rien écrire dans l'archive. Une
         référence DICOM ne se résout pas encore : l'accès au PACS n'existe pas en v1.
         """
-        grandeur = self.lire_page(id_page).grandeur(nom)
+        page = self.lire_page(id_page)
+        piece = next((p for p in page.pieces_jointes if p.identifiant == nom), None)
+        if piece is not None:
+            return verifier_empreinte(
+                self.emplacement_piece_jointe(id_page, piece.chemin), piece.empreinte
+            )
+        grandeur = page.grandeur(nom)
         if not isinstance(grandeur, Fichier):
             raise ValueError(f"« {nom} » n'est pas un fichier.")
         stockage = grandeur.stockage
@@ -990,6 +1006,112 @@ class Archive:
                 tags, mode_tags, depuis, jusqua, gabarit, machine, statut, auteur, texte
             )
         )
+
+    def chercher_fichiers(
+        self,
+        identifiant: str,
+        tags: Sequence[str] = (),
+        mode_tags: Literal["et", "ou"] = "et",
+        depuis: str | date | datetime | None = None,
+        jusqua: str | date | datetime | None = None,
+        gabarit: str | None = None,
+        machine: str | None = None,
+        statut: str | None = None,
+        auteur: str | None = None,
+    ) -> list[FichierTrouve]:
+        """Cherche dans toute l'archive les fichiers qui portent cet identifiant.
+
+        L'identifiant est le nom d'un fichier brut ou d'une série DICOM, ou celui donné à une
+        pièce jointe ou à une photo. Les critères sont ceux de `chercher`. Les résultats vont
+        de la page la plus récente à la plus ancienne ; aucun fichier n'est lu.
+        """
+        trouves: list[FichierTrouve] = []
+        pages = self.chercher_identifiants(
+            tags,
+            mode_tags,
+            depuis,
+            jusqua,
+            gabarit,
+            machine,
+            statut,
+            auteur,
+            identifiant,
+        )
+        for id_page in pages:
+            try:
+                page = self.lire_page(id_page)
+            except (OSError, ValueError):
+                continue  # Une page illisible n'empêche pas de trouver les autres.
+            for piece in page.pieces_jointes:
+                if piece.identifiant == identifiant:
+                    trouves.append(
+                        FichierTrouve(
+                            self,
+                            page.id,
+                            page.titre,
+                            page.date_mesure,
+                            identifiant,
+                            "pièce jointe",
+                            piece.chemin,
+                        )
+                    )
+            for grandeur in page.mesures:
+                if isinstance(grandeur, Fichier) and grandeur.nom == identifiant:
+                    nature = (
+                        "série DICOM"
+                        if grandeur.type_fichier == "dicom"
+                        else ("fichier brut")
+                    )
+                    trouves.append(
+                        FichierTrouve(
+                            self,
+                            page.id,
+                            page.titre,
+                            page.date_mesure,
+                            identifiant,
+                            nature,
+                            None,
+                        )
+                    )
+        return trouves
+
+    def fichier(
+        self,
+        identifiant: str,
+        tags: Sequence[str] = (),
+        mode_tags: Literal["et", "ou"] = "et",
+        depuis: str | date | datetime | None = None,
+        jusqua: str | date | datetime | None = None,
+        gabarit: str | None = None,
+        machine: str | None = None,
+        statut: str | None = None,
+        auteur: str | None = None,
+    ) -> Path:
+        """Renvoie le chemin vérifié du seul fichier qui porte cet identifiant.
+
+        Lève `KeyError` si aucun fichier ne le porte, et `ValueError` s'il y en a plusieurs :
+        le message liste leurs pages, pour préciser la recherche avec ses critères.
+        """
+        trouves = self.chercher_fichiers(
+            identifiant,
+            tags,
+            mode_tags,
+            depuis,
+            jusqua,
+            gabarit,
+            machine,
+            statut,
+            auteur,
+        )
+        if not trouves:
+            raise KeyError(f"Aucun fichier « {identifiant} » dans l'archive.")
+        if len(trouves) > 1:
+            pages = ", ".join(t.id_page for t in trouves)
+            raise ValueError(
+                f"{len(trouves)} fichiers « {identifiant} », dans les pages {pages} : "
+                "préciser avec tags, depuis, jusqua… ou utiliser chercher_fichiers."
+            )
+        return trouves[0].chemin
 
     def chercher_resumes(self, criteres: Criteres) -> list[ResumePage]:
         """Cherche des pages et les renvoie résumées, sans relire leurs fichiers."""

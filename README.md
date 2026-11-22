@@ -14,7 +14,8 @@ The first and only application so far is **MedPhysNotebook**, a local laboratory
 - **Handles uncertainties and units**: GUM uncertainty budgets (with [GTC](https://github.com/MSLNZ/GTC)), including errors shared between measurements, and unit checks (with [pint](https://github.com/hgrecco/pint)).
 - **Calculates**: formulas, derivatives and integrals of columns, curve fits, 2D and 3D graphs.
 - **Keeps raw data traceable**: an archive is a self-contained folder with a full version history, and any change to a validated page requires a written reason.
-- **Pseudonymises DICOM** files on import, and includes a viewer.
+- **Imports DICOM** as they are (phantoms, QC) or pseudonymised, and includes a viewer: linked slices, CT with dose, PET or SPECT overlay, RT structures, 1D profiles, ROIs with their statistics, annotations and SVG snapshots.
+- **Opens the same viewer from Python or Jupyter** with `visualiser(...)`, and reads back the cursor position, ROIs and profiles drawn in the window.
 - **Finds and shares**: search by tag, date, machine or text, and export the notebook to PDF.
 
 It needs no server, no database to install and no open network port, so that it can suit a hospital computer.
@@ -103,6 +104,31 @@ ratio = calculer(page.contenu, "activite_ref / activite_fin", read_table)
 print(f"{ratio.valeur:.4f} ± {ratio.elargie(2):.4f} (k = 2)")
 # 1.9841 ± 0.0186 (k = 2)
 ```
+
+### Find a file by its identifier
+
+Give a file, a DICOM series or a photo an identifier in the *Fichiers* tab, then find it from anywhere in the archive:
+
+```python
+archive.fichier("jaszczak_1_acquis_1", tags=["tep"])   # verified path, if only one page has it
+archive.chercher_fichiers("jaszczak_1_acquis_1")      # every page that has it, most recent first
+page.fichiers["jaszczak_1_acquis_1"]                  # within one page
+```
+
+### Look at DICOM series from Python or Jupyter
+
+```python
+from medphystools import visualiser
+
+v = visualiser("D:/QC/jaszczak")          # a folder: CT, PET, dose, RTSTRUCT… overlaid by frame of reference
+# Draw ROIs and profiles in the window, then:
+v.position_mm, v.voxel, v.coupes         # where the cursor is
+v.statistiques()                          # one row per ROI: volume, mean, standard deviation…
+v.tableau_profils()                       # profiles as a pandas DataFrame
+v.capturer_svg("figure.svg")              # slice with editable annotations
+```
+
+In Jupyter, the window stays open while you keep working (`visualiser` turns on `%gui qt` itself). In a script, the call returns when the window is closed.
 
 ### Review the history of a page
 

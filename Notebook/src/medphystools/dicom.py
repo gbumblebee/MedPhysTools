@@ -1,7 +1,9 @@
 """Import de fichiers DICOM dans une archive : pseudonymisation et stockage.
 
-Par défaut, chaque fichier est pseudonymisé : les balises identifiantes sont retirées, ses UID
-et ses pixels restent identiques. Un fichier désigné comme fantôme est conservé tel quel.
+Pseudonymiser retire les balises identifiantes ; les UID et les pixels restent identiques. Un
+fichier désigné comme fantôme est conservé tel quel, nom compris : c'est le choix proposé par
+défaut dans l'interface, qui demande confirmation si les balises ressemblent à un patient.
+Depuis un script, `importer_series` pseudonymise si l'on ne précise rien.
 
 Une série devient un seul fichier zip du magasin `objets/`, compressé sans perte, dont les
 fichiers portent des noms neutres : le nom d'origine, qui contient parfois celui du patient,
@@ -138,7 +140,18 @@ _META_RETIREES = (
     "PrivateInformationCreatorUID",
     "PrivateInformation",
 )
-_MOTS_FANTOME = ("fantome", "fantôme", "phantom", "test", "cq", "qc", "qa", "cq_")
+_MOTS_FANTOME = (
+    "fantome",
+    "fantôme",
+    "phantom",
+    "test",
+    "cq",
+    "qc",
+    "qa",
+    "jaszczak",
+    "nema",
+    "catphan",
+)
 _LIBELLES_PATIENT = {
     "PatientName": "nom du patient",
     "PatientID": "identifiant du patient",
@@ -347,6 +360,11 @@ def _contenu_du_fichier(jeu: Dataset, chemin: Path, mode: str) -> bytes:
     tampon = io.BytesIO()
     pseudonymiser(jeu).save_as(tampon, enforce_file_format=True)
     return tampon.getvalue()
+
+
+def lire_fichier(chemin: Path) -> Dataset:
+    """Lit un fichier DICOM, pixels compris. L'erreur ne cite jamais son chemin."""
+    return _relire(chemin)
 
 
 def _relire(chemin: Path) -> Dataset:

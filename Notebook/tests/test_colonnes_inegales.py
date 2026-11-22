@@ -353,4 +353,4 @@ def test_une_cellule_illisible_reste_refusee(espace):
 
 
 def test_la_page_est_ecrite_au_format_qui_annonce_les_cellules_vides(arc, page_inegale):
-    assert arc.lire_page(page_inegale).version_schema == 5
+    assert arc.lire_page(page_inegale).version_schema >= 5

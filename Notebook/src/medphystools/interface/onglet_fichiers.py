@@ -54,7 +54,19 @@ from medphystools.page import (
     ReferenceFichier,
 )
 
-_COLONNES = ("Nom", "État", "Stockage", "Détail", "Identifiant PACS", "Commentaire")
+_COLONNES = (
+    "Identifiant",
+    "État",
+    "Stockage",
+    "Détail",
+    "Identifiant PACS",
+    "Commentaire",
+)
+_AIDE_IDENTIFIANT = (
+    'Retrouve le fichier depuis Python : p.fichiers["identifiant"], ou '
+    'arc.fichier("identifiant") dans toute l\'archive. Facultatif pour une pièce '
+    "jointe ; lettres, chiffres et _ seulement."
+)
 _NOM, _ETAT, _STOCKAGE, _DETAIL, _PACS, _COMMENTAIRE = range(6)
 _MESSAGE_SERIE = (
     "Cette série DICOM se regarde et se retire dans son onglet DICOM : "
@@ -134,6 +146,7 @@ class EditeurFichiers(EditeurOnglet):
 
         self.table = QTableWidget(0, len(_COLONNES))
         self.table.setHorizontalHeaderLabels(list(_COLONNES))
+        self.table.horizontalHeaderItem(_NOM).setToolTip(_AIDE_IDENTIFIANT)
         self.table.verticalHeader().setVisible(False)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -206,11 +219,18 @@ class EditeurFichiers(EditeurOnglet):
         return [lien.grandeur() for lien in self.liens]
 
     def erreurs(self) -> list[str]:
-        return [
+        erreurs = [
             f"Fichier : nom « {lien.nom} » invalide (lettres, chiffres et _ seulement)"
             for lien in self.liens
             if not lien.nom_valide()
         ]
+        erreurs += [
+            f"Pièce jointe : identifiant « {piece.identifiant} » invalide "
+            "(lettres, chiffres et _ seulement)"
+            for piece in self._pieces_listees()
+            if piece.identifiant and not piece.identifiant.isidentifier()
+        ]
+        return erreurs
 
     def valeur(self) -> Onglet:
         noms = tuple(lien.grandeur().nom for lien in self.liens)
@@ -307,14 +327,16 @@ class EditeurFichiers(EditeurOnglet):
             self._ecrire_ligne(
                 rang,
                 (
-                    piece.chemin,
+                    piece.identifiant or "",
                     "Pièce jointe",
-                    "",
+                    piece.chemin.removeprefix("pieces_jointes/"),
                     self.pieces.etat(piece),
                     piece.commentaire,
                 ),
-                nom_modifiable=False,
+                nom_modifiable=True,
             )
+            if not piece.identifiant:
+                self.table.item(rang, _NOM).setToolTip(_AIDE_IDENTIFIANT)
         for rang, serie in enumerate(self.series_dicom, start=debut_series):
             self._ecrire_serie(rang, serie)
         self._remplissage = False
@@ -325,11 +347,13 @@ class EditeurFichiers(EditeurOnglet):
             return
         if element.row() >= len(self.liens):
             piece = self._pieces_listees()[element.row() - len(self.liens)]
+            # Réécrire la table ici détruirait la case en cours de modification.
+            self._remplissage = True
             if element.column() == _COMMENTAIRE:
-                # Réécrire la table ici détruirait la case en cours de modification.
-                self._remplissage = True
                 self.pieces.commenter(piece.chemin, element.text())
-                self._remplissage = False
+            elif element.column() == _NOM:
+                self.pieces.identifier(piece.chemin, element.text())
+            self._remplissage = False
             return
         lien = self.liens[element.row()]
         if element.column() == _NOM:

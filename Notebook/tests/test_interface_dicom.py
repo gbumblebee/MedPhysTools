@@ -596,14 +596,15 @@ def test_l_onglet_s_ouvre_avec_ses_commandes_visibles(espace, editeur):
     espace.onglets.setCurrentWidget(editeur)
     assert isinstance(editeur, EditeurDicom)
     assert editeur.bouton_fichiers.isVisible()
-    assert editeur.choix_mode.currentData() == "pseudonymise"
+    assert editeur.choix_mode.currentData() == "fantome"
     assert "n'est pas détecté" in editeur.limite.text()
     assert editeur.limite.isVisible()
 
 
-def test_importer_pseudonymise_par_defaut_et_enregistre_dans_la_page(
+def test_importer_pseudonymise_sur_demande_et_enregistre_dans_la_page(
     qtbot, espace, editeur, tmp_path
 ):
+    editeur.choisir_mode("pseudonymise")
     chemins = ecrire(serie_ct(), tmp_path / "DUPONT")
     importer(qtbot, editeur, chemins)
     assert editeur.table.rowCount() == 1
@@ -618,10 +619,39 @@ def test_importer_pseudonymise_par_defaut_et_enregistre_dans_la_page(
     assert espace.erreurs == []
 
 
+def test_un_cq_se_garde_tel_quel_par_defaut_sans_question(
+    qtbot, espace, editeur, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(
+        editeur,
+        "_decider_devant_un_patient",
+        lambda _b: pytest.fail("aucune question pour un nom de CQ"),
+    )
+    jeux = serie_ct()
+    for jeu in jeux:
+        jeu.PatientName = "CQ^JASZCZAK"
+        jeu.PatientID = "JASZCZAK_1"
+        for mot_cle in ("PatientBirthDate", "PatientAddress", "OtherPatientIDs"):
+            if mot_cle in jeu:
+                delattr(jeu, mot_cle)
+    importer(qtbot, editeur, ecrire(jeux, tmp_path / "src"))
+    assert editeur.table.item(0, 3).text() == "Conservé tel quel"
+    assert relue(espace).grandeur("dicom_CT").dicom.mode == "fantome"
+    montree(qtbot, editeur)
+    balises = editeur.panneau.visualiseur.table_balises
+    lignes = {
+        balises.item(i, 0).text(): balises.item(i, 1).text()
+        for i in range(balises.rowCount())
+    }
+    assert lignes["Nom du patient"] == "CQ^JASZCZAK"
+    assert lignes["Identifiant du patient"] == "JASZCZAK_1"
+
+
 def test_les_balises_identifiantes_ne_s_affichent_jamais(
     qtbot, espace, editeur, tmp_path
 ):
     espace.onglets.setCurrentWidget(editeur)
+    editeur.choisir_mode("pseudonymise")
     importer(qtbot, editeur, ecrire(serie_ct(), tmp_path / "src"))
     visu = montree(qtbot, editeur)
     assert visu.volume is not None
@@ -631,30 +661,29 @@ def test_les_balises_identifiantes_ne_s_affichent_jamais(
         assert interdit not in texte
 
 
-def test_un_fantome_tel_quel_n_affiche_pas_non_plus_l_identite(
+def test_un_fichier_garde_tel_quel_montre_le_nom_du_patient(
     qtbot, espace, editeur, tmp_path, monkeypatch
 ):
     espace.onglets.setCurrentWidget(editeur)
-    monkeypatch.setattr(editeur, "_confirmer_fantome", lambda _b: True)
-    editeur.choix_mode.setCurrentIndex(1)
+    monkeypatch.setattr(editeur, "_decider_devant_un_patient", lambda _b: "fantome")
     importer(qtbot, editeur, ecrire(serie_ct(), tmp_path / "src"))
     montree(qtbot, editeur)
     texte = " ".join(
         editeur.panneau.visualiseur.table_balises.item(i, 1).text()
         for i in range(editeur.panneau.visualiseur.table_balises.rowCount())
     )
-    for interdit in INTERDITS:
-        assert interdit not in texte
+    assert "DUPONT" in texte
 
 
-def test_un_fantome_suspect_demande_confirmation_et_peut_etre_annule(
+def test_un_patient_suspect_demande_et_peut_etre_annule(
     qtbot, espace, editeur, tmp_path, monkeypatch
 ):
     vues = []
     monkeypatch.setattr(
-        editeur, "_confirmer_fantome", lambda balises: vues.append(balises) or False
+        editeur,
+        "_decider_devant_un_patient",
+        lambda balises: vues.append(balises) or None,
     )
-    editeur.choix_mode.setCurrentIndex(1)
     objets = sorted((espace.archive.racine / "objets").rglob("*"))
     importer(qtbot, editeur, ecrire(serie_ct(), tmp_path / "src"))
     assert "nom du patient" in vues[0]
@@ -664,29 +693,53 @@ def test_un_fantome_suspect_demande_confirmation_et_peut_etre_annule(
     assert editeur.bouton_fichiers.isEnabled()
 
 
-def test_un_fantome_confirme_reste_tel_quel_et_avertit(
+def test_un_patient_suspect_peut_etre_pseudonymise_au_dernier_moment(
+    qtbot, espace, editeur, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(
+        editeur, "_decider_devant_un_patient", lambda _b: "pseudonymise"
+    )
+    importer(qtbot, editeur, ecrire(serie_ct(), tmp_path / "DUPONT"))
+    page = relue(espace)
+    assert page.grandeur("dicom_CT").dicom.mode == "pseudonymise"
+    assert "DUPONT" not in vers_json(page)
+    assert editeur.choix_mode.currentData() == "fantome"
+
+
+def test_un_patient_garde_tel_quel_reste_identique_et_avertit(
     qtbot, espace, editeur, tmp_path, monkeypatch
 ):
     espace.onglets.setCurrentWidget(editeur)
-    monkeypatch.setattr(editeur, "_confirmer_fantome", lambda _b: True)
-    editeur.choix_mode.setCurrentIndex(1)
+    monkeypatch.setattr(editeur, "_decider_devant_un_patient", lambda _b: "fantome")
     importer(qtbot, editeur, ecrire(serie_ct(), tmp_path / "src"))
-    assert editeur.table.item(0, 3).text() == "Fantôme, tel quel"
+    assert editeur.table.item(0, 3).text() == "Conservé tel quel"
     assert "ressemblent à un patient" in editeur.message.text()
     assert editeur.message.isVisible()
     assert relue(espace).grandeur("dicom_CT").dicom.mode == "fantome"
 
 
-def test_la_confirmation_propose_non_par_defaut(editeur, monkeypatch):
+@pytest.mark.vraie_question_patient
+@pytest.mark.parametrize(
+    ("bouton", "attendu"),
+    [("Pseudonymiser", "pseudonymise"), ("Conserver tel quel", "fantome"), ("", None)],
+)
+def test_la_question_propose_de_pseudonymiser_par_defaut(
+    editeur, monkeypatch, bouton, attendu
+):
     vus = {}
 
-    def question(_parent, _titre, _texte, _boutons, defaut):
-        vus["defaut"] = defaut
-        return QMessageBox.StandardButton.No
+    def executer(boite):
+        vus["defaut"] = boite.defaultButton().text()
+        choisi = next(
+            (b for b in boite.buttons() if b.text() == bouton),
+            boite.button(QMessageBox.StandardButton.Cancel),
+        )
+        choisi.click()
+        return 0
 
-    monkeypatch.setattr(QMessageBox, "warning", question)
-    assert not editeur._confirmer_fantome(["nom du patient"])
-    assert vus["defaut"] == QMessageBox.StandardButton.No
+    monkeypatch.setattr(QMessageBox, "exec", executer)
+    assert editeur._decider_devant_un_patient(["nom du patient"]) == attendu
+    assert vus["defaut"] == "Pseudonymiser"
 
 
 def test_une_reference_ne_garde_que_les_uid_et_s_explique(
@@ -694,7 +747,7 @@ def test_une_reference_ne_garde_que_les_uid_et_s_explique(
 ):
     espace.onglets.setCurrentWidget(editeur)
     monkeypatch.setattr(editeur, "_demander_noeud", lambda: "PACS_CHU")
-    editeur.choix_mode.setCurrentIndex(2)
+    editeur.choisir_mode("reference")
     importer(qtbot, editeur, ecrire(serie_ct(), tmp_path / "src"))
     fichier = relue(espace).grandeur("reference_CT")
     assert isinstance(fichier.stockage, ReferenceDicom)
@@ -706,7 +759,7 @@ def test_une_reference_ne_garde_que_les_uid_et_s_explique(
 
 def test_annuler_le_noeud_n_importe_rien(qtbot, editeur, tmp_path, monkeypatch):
     monkeypatch.setattr(editeur, "_demander_noeud", lambda: None)
-    editeur.choix_mode.setCurrentIndex(2)
+    editeur.choisir_mode("reference")
     importer(qtbot, editeur, ecrire(serie_ct(), tmp_path / "src"))
     assert editeur.table.rowCount() == 0
 
@@ -1225,7 +1278,7 @@ def test_une_reference_uid_apparait_aussi_et_se_retire(
     qtbot, espace, fichiers, editeur, tmp_path, monkeypatch
 ):
     monkeypatch.setattr(editeur, "_demander_noeud", lambda: "PACS_CHU")
-    editeur.choix_mode.setCurrentIndex(2)
+    editeur.choisir_mode("reference")
     importer(qtbot, editeur, ecrire(serie_ct(), tmp_path / "src"))
     relue(espace)
     assert fichiers.table.item(0, 2).text() == "Référence DICOM"
@@ -1268,7 +1321,8 @@ def test_une_autre_ligne_de_l_onglet_de_fichiers_reste_utilisable(
     fichiers.joindre([piece])
     importer(qtbot, editeur, ecrire(serie_ct(), tmp_path / "src"))
     relue(espace)
-    assert lignes_de(fichiers.table) == ["pieces_jointes/note.txt", "dicom_CT"]
+    assert lignes_de(fichiers.table) == ["", "dicom_CT"]
+    assert fichiers.table.item(0, 3).text() == "note.txt"
     fichiers.table.item(0, 5).setText("Commentaire")
     assert relue(espace).pieces_jointes[0].commentaire == "Commentaire"
 

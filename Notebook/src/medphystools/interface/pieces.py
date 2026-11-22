@@ -145,6 +145,19 @@ class PiecesDeLaPage(QObject):
         )
         self.changees.emit()
 
+    def identifier(self, chemin: str, identifiant: str) -> None:
+        """Donne à une pièce jointe l'identifiant qui la retrouve depuis un script.
+
+        Un identifiant vide le retire. Un identifiant invalide est gardé tel quel, pour que
+        l'onglet le signale au lieu de l'effacer.
+        """
+        texte = identifiant.strip() or None
+        self.pieces = tuple(
+            p.model_copy(update={"identifiant": texte}) if p.chemin == chemin else p
+            for p in self.pieces
+        )
+        self.changees.emit()
+
     def retirer(self, chemin: str) -> None:
         """Retire une pièce de la page. Le fichier reste : l'historique y renvoie encore."""
         if chemin in self._references():

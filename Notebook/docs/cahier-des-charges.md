@@ -203,7 +203,7 @@ La saisie se fait directement sur ordinateur, en page libre par défaut ou à pa
 - Liens vers des fichiers bruts, en copie dans `objets/` ou en référence. Un fichier altéré ou manquant est signalé à l'affichage.
 - Un fichier importé dans un tableau est copié automatiquement en pièce jointe de la page.
 - Association manuelle fichier ↔ entrée attendue : on dépose les fichiers dans `brut/` puis on choisit, pour chaque entrée du gabarit, le fichier correspondant.
-- Visualiseur DICOM polyvalent (CT, dose, TEP, TEMP, RTSTRUCT, séries 4D, etc.) : coupes axiale, sagittale et coronale liées, vue 3D en transparence, défilement, fenêtrage, valeurs mises à l'échelle, dose et structures superposées, lecture des principales balises. Il ne dépend ni des pages ni de l'archive, pour resservir au programme de CQ.
+- Visualiseur DICOM polyvalent (CT, dose, TEP, TEMP, RTSTRUCT, séries 4D, etc.) : coupes axiale, sagittale et coronale liées, vue 3D en transparence, défilement, fenêtrage, valeurs mises à l'échelle, dose et structures superposées, lecture des principales balises. Il ne dépend ni des pages ni de l'archive, pour resservir au programme de CQ. Outils de lecture rapide : profils 1D, ROI 2D (rectangle, ellipse, polygone, main levée), sphère et seuil 3D avec volume, moyenne et écart type, annotations et captures SVG. Profils et ROI s'enregistrent en tableau dans la page. Le même visualiseur s'ouvre depuis Python ou Jupyter : `medphystools.visualiser(...)`.
 - Suppression d'une page depuis sa fiche : simple confirmation pour un brouillon ; motif obligatoire et identifiant à retaper pour une page validée ou corrigée. La suppression est tracée dans Git, le dossier de la page part dans `corbeille/`, `objets/` n'est pas touché et le numéro de la page n'est jamais réutilisé.
 - Clic droit « Afficher en grand » sur tout ce qui contient une description, un commentaire ou une note.
 - Contrôles à la saisie : unité obligatoire, incertitude à 0 par défaut si elle n'est pas déclarée et citée comme telle dans le cahier, syntaxe de l'unité vérifiée en direct avec suggestion, unité incompatible avec le gabarit quand la page en a un.
@@ -531,7 +531,7 @@ Le premier rapport PDF validé (phase 2) est le jalon clé : c'est le moment où
 | Nombres et identifiants | un nombre peut perdre ses zéros finaux ; un identifiant reste un texte exact | tranché |
 | Écriture du TOML | tomli-w | tranché |
 | Emplacement de l'interface | sous-paquet `medphystools.interface`, seul autorisé à importer Qt | tranché |
-| Pseudonymisation DICOM | par défaut à l'import, UID conservés ; un fichier désigné comme fantôme est conservé tel quel | tranché |
+| Pseudonymisation DICOM | sur demande à l'import ; fichiers gardés tels quels par défaut dans l'interface (CQ, fantômes), avec une question si leurs balises ressemblent à un patient ; UID conservés | tranché le 2026-11-22 |
 | Ajustements | faits dans le cahier de labo ; courbe suréchantillonnée sans extrapolation en tableau, pour le tracé seulement ; coefficients et corrélations dans `page.json` et dans un onglet dédié | tranché |
 | Indicateurs | minimum, maximum, intégrale, dérivée, etc. enregistrés dans `page.json` | tranché |
 | Premier CQ réel | vers début février 2027 | tranché |

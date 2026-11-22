@@ -46,6 +46,7 @@ from medphystools.edition import Grandeur
 from medphystools.equations import RESOLUTION_ECRAN
 from medphystools.gabarit import Gabarit
 from medphystools.graphes import empreinte_tableau, tableaux_tracables
+from medphystools.importation import Grille
 from medphystools.interface.messages import message_erreur
 from medphystools.interface.photos import (
     BandePhotos,
@@ -72,6 +73,22 @@ from medphystools.page import (
 from medphystools.tags import TITRE, decouper_note, note_en_html
 
 
+@dataclass(frozen=True)
+class TableauPropose:
+    """Un tableau de résultats qu'un onglet propose à la page, avec son graphe s'il en a un.
+
+    La grille est en texte, comme un import : elle passe par les mêmes contrôles d'unité et
+    reçoit l'incertitude nulle par défaut. `graphe_x` et `graphe_y` nomment ses colonnes.
+    """
+
+    titre: str
+    nom: str
+    grille: Grille
+    origine: str
+    graphe_x: str | None = None
+    graphe_y: tuple[str, ...] = ()
+
+
 class EditeurOnglet(QWidget):
     """Base d'un éditeur : il affiche un onglet et donne sa nouvelle valeur."""
 
@@ -81,6 +98,8 @@ class EditeurOnglet(QWidget):
     valeurs_importees = Signal(object, bool)
     # La photo d'une capture, à insérer dans un onglet de notes.
     capture_proposee = Signal(object)
+    # Un `TableauPropose`, à ranger dans un nouvel onglet de tableau.
+    tableau_propose = Signal(object)
 
     def __init__(
         self, onglet: Onglet, page: Page | None = None, parent: QWidget | None = None

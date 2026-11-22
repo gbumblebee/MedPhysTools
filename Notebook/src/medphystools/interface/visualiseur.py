@@ -9,9 +9,11 @@ elle ne demande pas de carte graphique et ne fige pas l'interface.
 
 import contextlib
 import math
+import tempfile
 import threading
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from functools import partial
+from pathlib import Path
 
 import numpy as np
 from PySide6.QtCore import QObject, QPointF, QRectF, Qt, Signal
@@ -19,6 +21,7 @@ from PySide6.QtGui import (
     QColor,
     QIcon,
     QImage,
+    QKeyEvent,
     QLinearGradient,
     QMouseEvent,
     QPainter,
@@ -30,12 +33,16 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
+    QButtonGroup,
     QCheckBox,
     QComboBox,
     QDoubleSpinBox,
+    QFileDialog,
     QGridLayout,
     QHBoxLayout,
     QHeaderView,
+    QInputDialog,
     QLabel,
     QListWidget,
     QListWidgetItem,
@@ -45,12 +52,36 @@ from PySide6.QtWidgets import (
     QSplitter,
     QTableWidget,
     QTableWidgetItem,
+    QTabWidget,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
 from medphystools.interface.ramasse_miettes import assurer_ramasse_miettes_principal
 from medphystools.interface.theme import ANNOTATION_CHOISIE
+from medphystools.outils_image import (
+    AVERTISSEMENT_FORCE,
+    LIBELLES_PALETTES,
+    PALETTES,
+    ROI,
+    AnnotationImage,
+    Profil,
+    StatistiquesROI,
+    Superposition,
+    VueCapturee,
+    capturer_coupe,
+    couleurs_superposees,
+    coupe_de_masque,
+    ecrire_svg,
+    meme_repere,
+    niveaux_gris,
+    pixel_du_point,
+    point_du_pixel,
+    profil,
+    statistiques,
+    voxel_du_point,
+)
 from medphystools.volumes import (
     ETIQUETTES_PLAN,
     PLANS,
@@ -63,7 +94,6 @@ from medphystools.volumes import (
     pixel_du_voxel,
     preparer_3d,
     projeter_3d,
-    reechantillonner_sur_coupe,
     rendre_3d,
     repere_du_plan,
     segments_sur_coupe,
@@ -74,6 +104,7 @@ from medphystools.volumes import (
 
 _FOND_IMAGE = QColor("#000000")
 _TEXTE_IMAGE = QColor("#e8eaed")
+_COULEUR_PROFIL = (0, 230, 118)
 _LIBELLES_PLAN = {"axial": "Axiale", "sagittal": "Sagittale", "coronal": "Coronale"}
 # Niveaux habituels en scanner, en HU : (bas, haut).
 _FENETRES_SCANNER = {
@@ -85,38 +116,49 @@ _FENETRES_SCANNER = {
 _FENETRE_SCANNER_DEFAUT = "Tissus mous"
 _AUTOMATIQUE = "Automatique"
 _PERSONNALISEE = "Personnalisée"
-# Une seule teinte chaude qui s'éclaircit avec la dose : plus de dose, plus clair.
-_POINTS_DOSE = np.array(
-    [
-        (0.00, 40, 11, 84),
-        (0.25, 120, 28, 109),
-        (0.50, 187, 55, 84),
-        (0.75, 249, 142, 9),
-        (1.00, 252, 255, 164),
-    ]
-)
-_NIVEAUX_DOSE = np.linspace(0.0, 1.0, 256)
-PALETTE_DOSE = np.stack(
-    [
-        np.interp(_NIVEAUX_DOSE, _POINTS_DOSE[:, 0], _POINTS_DOSE[:, k])
-        for k in (1, 2, 3)
-    ],
-    axis=1,
-).astype(np.uint8)
+PALETTE_DOSE = PALETTES["dose"]
 _POINTS_3D_MAX = 20_000
 _TAILLE_3D = 96
 _MAX_DOSES_GARDEES = 24
+_DEPLACEMENT_MIN_PIXELS = 3.0
+
+# Les outils de la souris : (clé, libellé, aide).
+OUTILS: tuple[tuple[str, str, str], ...] = (
+    (
+        "naviguer",
+        "Naviguer",
+        "Clic : viser. Molette : coupe. Clic droit tiré : fenêtrage.",
+    ),
+    ("profil", "Profil", "Tirer un segment : les valeurs le long de ce segment."),
+    (
+        "rectangle",
+        "Rectangle",
+        "ROI rectangulaire sur la coupe : tirer d'un coin à l'autre.",
+    ),
+    ("ellipse", "Ellipse", "ROI elliptique sur la coupe : tirer d'un coin à l'autre."),
+    (
+        "polygone",
+        "Polygone",
+        "ROI polygonale : un clic par sommet, double-clic pour fermer.",
+    ),
+    ("main_levee", "Main levée", "ROI dessinée à main levée : tirer le contour."),
+    ("sphere", "Sphère", "ROI sphérique 3D : clic au centre, tirer jusqu'au rayon."),
+    (
+        "seuil",
+        "Seuil",
+        "ROI par seuil : clic sur la région, réglages dans « Mesures ».",
+    ),
+    ("fleche", "Flèche", "Annotation : tirer de la queue vers la pointe."),
+    ("texte", "Texte", "Annotation : clic à l'endroit du texte."),
+)
+_OUTILS_A_DEUX_POINTS = ("profil", "rectangle", "ellipse", "sphere", "fleche")
 
 
 def image_grise(
     valeurs: np.ndarray, bas: float, haut: float, inverser: bool = False
 ) -> QImage:
     """Convertit des valeurs physiques en image, selon la fenêtre : `bas` noir, `haut` blanc."""
-    niveaux = np.clip((valeurs - bas) / max(haut - bas, 1e-12), 0.0, 1.0)
-    niveaux = np.nan_to_num(niveaux, nan=0.0)
-    if inverser:
-        niveaux = 1.0 - niveaux
-    octets = (niveaux * 255.0 + 0.5).astype(np.uint8)
+    octets = niveaux_gris(valeurs, bas, haut, inverser)
     lignes, colonnes = octets.shape
     # `copy` : l'image garde ses propres octets une fois le tableau disparu.
     return QImage(
@@ -124,16 +166,11 @@ def image_grise(
     ).copy()
 
 
-def image_dose(valeurs: np.ndarray, bas: float, haut: float, opacite: float) -> QImage:
-    """Colore une dose : sous le seuil `bas` et hors de la grille, rien ne se superpose."""
-    lignes, colonnes = valeurs.shape
-    niveaux = np.nan_to_num((valeurs - bas) / max(haut - bas, 1e-12), nan=-1.0)
-    rangs = (np.clip(niveaux, 0.0, 1.0) * 255.0).astype(np.uint8)
-    couleurs = np.empty((lignes, colonnes, 4), dtype=np.uint8)
-    couleurs[..., :3] = PALETTE_DOSE[rangs]
-    couleurs[..., 3] = np.where(niveaux >= 0.0, round(opacite * 255), 0)
+def image_rgba(couleurs: np.ndarray) -> QImage:
+    """Une image Qt à partir d'un tableau RGBA d'octets."""
+    lignes, colonnes = couleurs.shape[:2]
     return QImage(
-        couleurs.tobytes(),
+        np.ascontiguousarray(couleurs).tobytes(),
         colonnes,
         lignes,
         colonnes * 4,
@@ -141,50 +178,92 @@ def image_dose(valeurs: np.ndarray, bas: float, haut: float, opacite: float) -> 
     ).copy()
 
 
+def image_dose(
+    valeurs: np.ndarray,
+    bas: float,
+    haut: float,
+    opacite: float,
+    palette: str = "dose",
+) -> QImage:
+    """Colore une superposition : sous le seuil `bas` et hors de la grille, rien ne se voit."""
+    return image_rgba(couleurs_superposees(valeurs, palette, bas, haut, opacite))
+
+
+def _qcouleur(couleur: Sequence[int], alpha: int = 255) -> QColor:
+    resultat = QColor(*couleur[:3])
+    resultat.setAlpha(alpha)
+    return resultat
+
+
 class VueCoupe(QWidget):
-    """Une coupe : molette pour défiler, clic pour viser, clic droit tiré pour le fenêtrage."""
+    """Une coupe : molette pour défiler, clic pour viser, clic droit tiré pour le fenêtrage.
+
+    Avec un autre outil que « naviguer », le clic gauche trace une forme : elle est rendue en
+    pixels de la coupe (ligne, colonne) par `forme_tracee`, et le visualiseur en fait une
+    ROI, un profil ou une annotation.
+    """
 
     defilement = Signal(int)
     point_choisi = Signal(object)
     survol = Signal(object)
     fenetre_tiree = Signal(float, float)
     agrandissement = Signal()
+    forme_tracee = Signal(str, object)
 
     def __init__(self, plan: str, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.plan = plan
         self.volume: Volume | None = None
-        self.dose: Volume | None = None
+        self.superposition: Superposition | None = None
         self.structures: list[Structure] = []
+        self.rois: list[ROI] = []
+        self.masques_rois: dict[int, np.ndarray] = {}
+        self.profils: list[Profil] = []
+        self.annotations: list[AnnotationImage] = []
+        self.outil = "naviguer"
         self.indice = 0
         self.t = 0
         self.bas = 0.0
         self.haut = 1.0
-        self.dose_bas = 0.0
-        self.dose_haut = 1.0
-        self.opacite_dose = 0.4
         self.croix: tuple[float, float, float] | None = None
         self._image: QImage | None = None
         self._image_dose: QImage | None = None
         self._doses: dict[tuple[int, int], np.ndarray] = {}
         self._traces: dict[tuple[int, int], list[np.ndarray]] = {}
         self._dernier_droit: QPointF | None = None
+        self._trace: list[tuple[float, float]] = []
+        self._ecran_depart: QPointF | None = None
         self.setMouseTracking(True)
+        self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         self.setMinimumSize(120, 120)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
 
     # --- Contenu --------------------------------------------------------------------------
 
-    def definir(self, volume: Volume | None, dose: Volume | None = None) -> None:
+    @property
+    def dose(self) -> Volume | None:
+        """Le volume superposé : une dose, une TEP, une TEMP…"""
+        return self.superposition.volume if self.superposition is not None else None
+
+    def definir(
+        self, volume: Volume | None, superposition: Superposition | None = None
+    ) -> None:
         """Change de volume : tout ce qui en dépendait est oublié."""
         self.volume = volume
-        self.dose = dose
+        self.superposition = superposition
         self._doses.clear()
         self._traces.clear()
+        self._trace = []
         self.rafraichir()
 
-    def definir_dose(self, dose: Volume | None) -> None:
-        self.dose = dose
+    def definir_superposition(self, superposition: Superposition | None) -> None:
+        if (
+            superposition is None
+            or self.superposition is None
+            or (superposition.volume is not self.superposition.volume)
+        ):
+            self._doses.clear()
+        self.superposition = superposition
         self.rafraichir()
 
     def rafraichir(self) -> None:
@@ -198,15 +277,15 @@ class VueCoupe(QWidget):
         return coupe(self.volume, self.plan, self.indice, self.t)
 
     def dose_affichee(self) -> np.ndarray | None:
-        """La dose relue sur la grille de cette coupe, gardée pour un défilement fluide."""
-        if self.dose is None or self.volume is None:
+        """La superposition relue sur la grille de cette coupe, gardée pour un défilement fluide."""
+        if self.superposition is None or self.volume is None:
             return None
         cle = (self.indice, self.t)
         if cle not in self._doses:
             if len(self._doses) >= _MAX_DOSES_GARDEES:
                 self._doses.clear()
-            self._doses[cle] = reechantillonner_sur_coupe(
-                self.dose, self.volume, self.plan, self.indice, self.t
+            self._doses[cle] = self.superposition.sur_coupe(
+                self.volume, self.plan, self.indice, self.t
             )
         return self._doses[cle]
 
@@ -220,8 +299,9 @@ class VueCoupe(QWidget):
             )
         dose = self.dose_affichee()
         if dose is not None and self._image_dose is None:
+            reglage = self.superposition
             self._image_dose = image_dose(
-                dose, self.dose_bas, self.dose_haut, self.opacite_dose
+                dose, reglage.bas, reglage.haut, reglage.opacite, reglage.palette
             )
 
     # --- Géométrie de l'écran -------------------------------------------------------------
@@ -256,6 +336,18 @@ class VueCoupe(QWidget):
             zone.top() + (ligne + 0.5) * zone.height() / lignes,
         )
 
+    def position_pixel(self, point: QPointF) -> tuple[float, float]:
+        """La position (ligne, colonne) d'un point de l'écran, non arrondie : 0 au centre du
+        premier pixel. Hors de l'image, elle est ramenée au bord."""
+        zone = self.zone_image()
+        lignes, colonnes = self._forme()
+        ligne = (point.y() - zone.top()) * lignes / zone.height() - 0.5
+        colonne = (point.x() - zone.left()) * colonnes / zone.width() - 0.5
+        return (
+            min(max(ligne, -0.5), lignes - 0.5),
+            min(max(colonne, -0.5), colonnes - 0.5),
+        )
+
     def pixel_de_l_ecran(self, point: QPointF) -> tuple[int, int] | None:
         """Le pixel sous un point de l'écran, ou None hors de l'image."""
         if self.volume is None:
@@ -276,6 +368,14 @@ class VueCoupe(QWidget):
 
     # --- Dessin ---------------------------------------------------------------------------
 
+    def _chemin(self, points: np.ndarray, fermer: bool = False) -> QPainterPath:
+        chemin = QPainterPath(self.ecran_du_pixel(*points[0]))
+        for point in points[1:]:
+            chemin.lineTo(self.ecran_du_pixel(*point))
+        if fermer:
+            chemin.closeSubpath()
+        return chemin
+
     def _traces_de(self, structure: Structure) -> list[np.ndarray]:
         cle = (structure.numero, self.indice)
         if cle not in self._traces:
@@ -288,10 +388,108 @@ class VueCoupe(QWidget):
         for structure in self.structures:
             peintre.setPen(QPen(QColor(*structure.couleur), 1.5))
             for trace in self._traces_de(structure):
-                chemin = QPainterPath(self.ecran_du_pixel(*trace[0]))
-                for point in trace[1:]:
-                    chemin.lineTo(self.ecran_du_pixel(*point))
-                peintre.drawPath(chemin)
+                peintre.drawPath(self._chemin(trace))
+
+    def _dessiner_rois(self, peintre: QPainter, zone: QRectF) -> None:
+        for roi in self.rois:
+            couleur = _qcouleur(roi.couleur)
+            masque = self.masques_rois.get(id(roi))
+            if masque is not None:
+                # Une ROI par seuil n'a pas de contour : sa coupe se voit en transparence.
+                tranche = coupe_de_masque(self.volume, self.plan, self.indice, masque)
+                if tranche.any():
+                    couleurs = np.zeros((*tranche.shape, 4), dtype=np.uint8)
+                    couleurs[tranche] = (*roi.couleur, 110)
+                    peintre.drawImage(zone, image_rgba(couleurs))
+                continue
+            peintre.setPen(QPen(couleur, 1.5))
+            for contour in roi.contours_sur_coupe(self.volume, self.plan, self.indice):
+                peintre.drawPath(self._chemin(contour))
+                peintre.drawText(
+                    self.ecran_du_pixel(*contour[0]) + QPointF(3, -3), roi.nom
+                )
+
+    def _sur_cette_coupe(self, points_mm: np.ndarray) -> np.ndarray | None:
+        """Les points en pixels s'ils sont tous sur cette coupe, à une demi-coupe près."""
+        pixels = np.array(
+            [pixel_du_point(self.volume, self.plan, p) for p in points_mm]
+        )
+        if np.any(np.abs(pixels[:, 0] - self.indice) > 0.5):
+            return None
+        return pixels[:, 1:]
+
+    def _dessiner_profils(self, peintre: QPainter) -> None:
+        peintre.setPen(QPen(_qcouleur(_COULEUR_PROFIL), 1.5))
+        for un in self.profils:
+            pixels = self._sur_cette_coupe(np.vstack((un.depart_mm, un.arrivee_mm)))
+            if pixels is None:
+                continue
+            peintre.drawPath(self._chemin(pixels))
+            peintre.drawText(self.ecran_du_pixel(*pixels[0]) + QPointF(3, -3), un.nom)
+
+    def _dessiner_annotations(self, peintre: QPainter) -> None:
+        for annotation in self.annotations:
+            if annotation.plan != self.plan or annotation.indice != self.indice:
+                continue
+            pixels = np.array(
+                [
+                    pixel_du_point(self.volume, self.plan, p)[1:]
+                    for p in annotation.points_mm
+                ]
+            )
+            couleur = _qcouleur(annotation.couleur)
+            peintre.setPen(QPen(couleur, 2))
+            if annotation.forme == "fleche" and len(pixels) >= 2:
+                self._dessiner_fleche(peintre, pixels[0], pixels[-1])
+            if annotation.texte:
+                self._texte_lisible(
+                    peintre, self.ecran_du_pixel(*pixels[0]), annotation.texte, couleur
+                )
+
+    def _dessiner_fleche(
+        self, peintre: QPainter, queue: np.ndarray, pointe: np.ndarray
+    ) -> None:
+        debut = self.ecran_du_pixel(*queue)
+        fin = self.ecran_du_pixel(*pointe)
+        peintre.drawLine(debut, fin)
+        angle = math.atan2(fin.y() - debut.y(), fin.x() - debut.x())
+        for ecart in (math.radians(150), math.radians(-150)):
+            peintre.drawLine(
+                fin,
+                fin
+                + QPointF(10 * math.cos(angle + ecart), 10 * math.sin(angle + ecart)),
+            )
+
+    def _texte_lisible(
+        self, peintre: QPainter, position: QPointF, texte: str, couleur: QColor
+    ) -> None:
+        position = position + QPointF(4, -4)
+        peintre.setPen(_FOND_IMAGE)
+        for ecart_x, ecart_y in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+            peintre.drawText(position + QPointF(ecart_x, ecart_y), texte)
+        peintre.setPen(couleur)
+        peintre.drawText(position, texte)
+
+    def _dessiner_trace_en_cours(self, peintre: QPainter) -> None:
+        if not self._trace:
+            return
+        peintre.setPen(QPen(QColor(ANNOTATION_CHOISIE), 1.5, Qt.PenStyle.DashLine))
+        points = np.array(self._trace)
+        if self.outil in ("rectangle", "ellipse") and len(points) >= 2:
+            premier = self.ecran_du_pixel(*points[0])
+            dernier = self.ecran_du_pixel(*points[-1])
+            rectangle = QRectF(premier, dernier).normalized()
+            if self.outil == "rectangle":
+                peintre.drawRect(rectangle)
+            else:
+                peintre.drawEllipse(rectangle)
+        elif self.outil == "sphere" and len(points) >= 2:
+            centre = self.ecran_du_pixel(*points[0])
+            bord = self.ecran_du_pixel(*points[-1])
+            rayon = math.hypot(bord.x() - centre.x(), bord.y() - centre.y())
+            peintre.drawEllipse(centre, rayon, rayon)
+        elif len(points) >= 2:
+            peintre.drawPath(self._chemin(points))
 
     def _dessiner_croix(self, peintre: QPainter, zone: QRectF) -> None:
         if self.croix is None:
@@ -330,6 +528,17 @@ class VueCoupe(QWidget):
             peintre.setPen(_TEXTE_IMAGE)
             peintre.drawText(rectangle, alignement, lettre)
 
+    def _dessiner_avertissement(self, peintre: QPainter, zone: QRectF) -> None:
+        """Une superposition forcée le dit sur l'image même : une capture le garde."""
+        if self.superposition is None or not self.superposition.forcee:
+            return
+        peintre.setPen(QColor(ANNOTATION_CHOISIE))
+        peintre.drawText(
+            zone.adjusted(4, 16, -4, -2),
+            Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft,
+            "Superposition forcée, sans recalage",
+        )
+
     def paintEvent(self, _evenement: QPaintEvent) -> None:  # noqa: N802
         peintre = QPainter(self)
         peintre.fillRect(self.rect(), _FOND_IMAGE)
@@ -343,19 +552,51 @@ class VueCoupe(QWidget):
             peintre.drawImage(zone, self._image_dose)
         peintre.setRenderHint(QPainter.RenderHint.Antialiasing)
         self._dessiner_structures(peintre)
+        self._dessiner_rois(peintre, zone)
+        self._dessiner_profils(peintre)
+        self._dessiner_annotations(peintre)
+        self._dessiner_trace_en_cours(peintre)
         peintre.setRenderHint(QPainter.RenderHint.Antialiasing, False)
         self._dessiner_croix(peintre, zone)
         self._dessiner_reperes(peintre, zone)
+        self._dessiner_avertissement(peintre, zone)
 
     # --- Souris ---------------------------------------------------------------------------
+
+    def annuler_trace(self) -> None:
+        self._trace = []
+        self._ecran_depart = None
+        self.update()
+
+    def _rendre_trace(self) -> None:
+        points = np.array(self._trace, dtype=float)
+        outil = self.outil
+        self.annuler_trace()
+        self.forme_tracee.emit(outil, points)
 
     def mousePressEvent(self, evenement: QMouseEvent) -> None:  # noqa: N802
         if evenement.button() == Qt.MouseButton.RightButton:
             self._dernier_droit = evenement.position()
-        elif evenement.button() == Qt.MouseButton.LeftButton:
+            return
+        if evenement.button() != Qt.MouseButton.LeftButton or self.volume is None:
+            return
+        if self.outil == "naviguer":
             voxel = self._voxel_sous(evenement.position())
             if voxel is not None:
                 self.point_choisi.emit(voxel)
+            return
+        if self.pixel_de_l_ecran(evenement.position()) is None:
+            return
+        point = self.position_pixel(evenement.position())
+        if self.outil == "polygone":
+            self._trace.append(point)
+            self.update()
+        elif self.outil in ("texte", "seuil"):
+            self._trace = [point]
+            self._rendre_trace()
+        else:
+            self._trace = [point, point]
+            self._ecran_depart = evenement.position()
 
     def mouseMoveEvent(self, evenement: QMouseEvent) -> None:  # noqa: N802
         position = evenement.position()
@@ -366,15 +607,54 @@ class VueCoupe(QWidget):
             self.fenetre_tiree.emit(ecart.x(), ecart.y())
             return
         voxel = self._voxel_sous(position)
-        if boutons & Qt.MouseButton.LeftButton and voxel is not None:
-            self.point_choisi.emit(voxel)
+        if self.outil == "naviguer":
+            if boutons & Qt.MouseButton.LeftButton and voxel is not None:
+                self.point_choisi.emit(voxel)
+        elif boutons & Qt.MouseButton.LeftButton and self._ecran_depart is not None:
+            point = self.position_pixel(position)
+            if self.outil == "main_levee":
+                self._trace.append(point)
+            else:
+                self._trace[-1] = point
+            self.update()
         self.survol.emit(voxel)
 
-    def mouseReleaseEvent(self, _evenement: QMouseEvent) -> None:  # noqa: N802
+    def mouseReleaseEvent(self, evenement: QMouseEvent) -> None:  # noqa: N802
         self._dernier_droit = None
+        if (
+            evenement.button() != Qt.MouseButton.LeftButton
+            or self._ecran_depart is None
+        ):
+            return
+        ecart = evenement.position() - self._ecran_depart
+        self._ecran_depart = None
+        trop_court = math.hypot(ecart.x(), ecart.y()) < _DEPLACEMENT_MIN_PIXELS
+        if trop_court or (self.outil == "main_levee" and len(self._trace) < 3):
+            self.annuler_trace()
+            return
+        self._rendre_trace()
 
     def mouseDoubleClickEvent(self, _evenement: QMouseEvent) -> None:  # noqa: N802
-        self.agrandissement.emit()
+        if self.outil == "polygone":
+            # Le double-clic ajoute deux fois le dernier sommet : un seul suffit.
+            if len(self._trace) >= 2 and self._trace[-1] == self._trace[-2]:
+                self._trace.pop()
+            if len(self._trace) >= 3:
+                self._rendre_trace()
+            return
+        if self.outil == "naviguer":
+            self.agrandissement.emit()
+
+    def keyPressEvent(self, evenement: QKeyEvent) -> None:  # noqa: N802
+        if evenement.key() == Qt.Key.Key_Escape and self._trace:
+            self.annuler_trace()
+            return
+        if evenement.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and (
+            self.outil == "polygone" and len(self._trace) >= 3
+        ):
+            self._rendre_trace()
+            return
+        super().keyPressEvent(evenement)
 
     def leaveEvent(self, _evenement: object) -> None:  # noqa: N802
         self.survol.emit(None)
@@ -560,17 +840,19 @@ class Vue3D(QWidget):
 
 
 class LegendeDose(QWidget):
-    """La correspondance entre les couleurs et la dose : sans elle, une couleur ne dit rien."""
+    """La correspondance entre les couleurs et les valeurs : sans elle, une couleur ne dit rien."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self.palette_nom = "dose"
         self.setFixedHeight(14)
 
     def paintEvent(self, _evenement: QPaintEvent) -> None:  # noqa: N802
         peintre = QPainter(self)
         degrade = QLinearGradient(0, 0, self.width(), 0)
+        couleurs = PALETTES[self.palette_nom]
         for niveau in np.linspace(0.0, 1.0, 9):
-            degrade.setColorAt(float(niveau), QColor(*PALETTE_DOSE[int(niveau * 255)]))
+            degrade.setColorAt(float(niveau), QColor(*couleurs[int(niveau * 255)]))
         peintre.fillRect(self.rect(), degrade)
 
 
@@ -592,19 +874,48 @@ class _PanneauCoupe(QWidget):
             disposition.addWidget(self.curseur)
 
 
+def _nom_superposition(volume: Volume) -> str:
+    """Le nom court d'une superposition, dans la lecture : « dose », « PT »…"""
+    return "dose" if volume.modalite == "RTDOSE" else volume.modalite
+
+
 class VisualiseurVolume(QWidget):
-    """Affiche un volume dans trois coupes liées et une vue 3D. Réutilisable partout."""
+    """Affiche un volume dans trois coupes liées et une vue 3D. Réutilisable partout.
+
+    Il ne connaît ni les pages ni les archives : le cahier de labo et l'API Python
+    (`medphystools.visualiser`) s'en servent tels quels. Les ROI, profils et annotations
+    sont gardés en mm : ils restent valables quand la même série est relue, ou qu'une autre
+    série de même repère est affichée.
+    """
+
+    mesures_changees = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        from medphystools.interface.mesures_visualiseur import (  # noqa: PLC0415
+            PanneauMesures,
+        )
+
         self.volume: Volume | None = None
-        self.dose: Volume | None = None
+        self.superposition: Superposition | None = None
+        self._superposee: Volume | None = None
+        self._nom_superposee = ""
         self.structures: tuple[Structure, ...] = ()
+        self.rois: list[ROI] = []
+        self._masques: dict[int, np.ndarray] = {}
+        self.profils: list[Profil] = []
+        self.annotations: list[AnnotationImage] = []
+        self._cadre_mesures: str | None = None
         self._dose_maximale = 0.0
         self.voxel: list[int] = [0, 0, 0]
         self.t = 0
+        self.plan_actif = "axial"
         self._agrandie: QWidget | None = None
         self._remplissage = False
+        self._compteurs = {"roi": 0, "profil": 0}
+        # Pour les tests : les questions à l'utilisateur passent par ces fonctions.
+        self.demander_texte: Callable[[str], str | None] = self._demander_texte
+        self.choisir_fichier_svg: Callable[[], str] = self._choisir_fichier_svg
 
         self.vues = {plan: VueCoupe(plan) for plan in PLANS}
         self.vue_3d = Vue3D()
@@ -618,10 +929,11 @@ class VisualiseurVolume(QWidget):
         )
         for plan, vue in self.vues.items():
             vue.defilement.connect(partial(self._defiler, plan))
-            vue.point_choisi.connect(self.aller_au_voxel)
+            vue.point_choisi.connect(partial(self._point_choisi, plan))
             vue.survol.connect(self._survol)
             vue.fenetre_tiree.connect(self._fenetre_tiree)
             vue.agrandissement.connect(partial(self._agrandir, plan))
+            vue.forme_tracee.connect(partial(self._forme_tracee, plan))
             self.panneaux[plan].curseur.valueChanged.connect(
                 partial(self._curseur_bouge, plan)
             )
@@ -635,8 +947,38 @@ class VisualiseurVolume(QWidget):
         zone_vues = QWidget()
         zone_vues.setLayout(grille)
 
+        self.boutons_outils: dict[str, QToolButton] = {}
+        self.groupe_outils = QButtonGroup(self)
+        self.groupe_outils.setExclusive(True)
+        barre_outils = QHBoxLayout()
+        barre_outils.setSpacing(2)
+        for cle, libelle, aide in OUTILS:
+            bouton = QToolButton()
+            bouton.setText(libelle)
+            bouton.setToolTip(aide)
+            bouton.setCheckable(True)
+            bouton.clicked.connect(partial(self.choisir_outil, cle))
+            self.groupe_outils.addButton(bouton)
+            self.boutons_outils[cle] = bouton
+            barre_outils.addWidget(bouton)
+            if cle == "naviguer":
+                barre_outils.addSpacing(8)
+        self.boutons_outils["naviguer"].setChecked(True)
+        barre_outils.addStretch()
+        self.bouton_copier = QToolButton()
+        self.bouton_copier.setText("Copier la position")
+        self.bouton_copier.setToolTip(
+            "Copie la position de la croix en mm, son voxel et ses coupes, à coller dans "
+            "un script Python"
+        )
+        self.bouton_copier.clicked.connect(self.copier_position)
+        barre_outils.addWidget(self.bouton_copier)
+
         self.lecture = QLabel("")
         self.lecture.setTextFormat(Qt.TextFormat.PlainText)
+        self.lecture.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+        )
         self.lecture.setToolTip(
             "Valeur physique sous la souris. Molette : coupe. Clic : viser. "
             "Clic droit tiré : fenêtrage. Double-clic : agrandir une vue."
@@ -678,6 +1020,7 @@ class VisualiseurVolume(QWidget):
         gauche = QWidget()
         disposition_gauche = QVBoxLayout(gauche)
         disposition_gauche.setContentsMargins(0, 0, 0, 0)
+        disposition_gauche.addLayout(barre_outils)
         disposition_gauche.addWidget(zone_vues, stretch=1)
         disposition_gauche.addWidget(self.lecture)
         disposition_gauche.addLayout(commandes)
@@ -687,33 +1030,57 @@ class VisualiseurVolume(QWidget):
         self.liste_structures.itemChanged.connect(self._structures_changees)
         self.titre_structures = QLabel("Structures")
 
-        self.case_dose = QCheckBox("Afficher la dose")
+        self.titre_dose = QLabel("Superposition")
+        self.case_dose = QCheckBox("Afficher la superposition")
         self.case_dose.setChecked(True)
         self.case_dose.toggled.connect(self._dose_changee)
+        self.choix_palette = QComboBox()
+        for cle, libelle in LIBELLES_PALETTES.items():
+            self.choix_palette.addItem(libelle, cle)
+        self.choix_palette.setToolTip("Couleurs de la superposition")
+        self.choix_palette.activated.connect(self._dose_changee)
         self.curseur_opacite = QSlider(Qt.Orientation.Horizontal)
         self.curseur_opacite.setRange(5, 100)
         self.curseur_opacite.setValue(40)
-        self.curseur_opacite.setToolTip("Opacité de la dose")
+        self.curseur_opacite.setToolTip("Opacité de la superposition")
         self.curseur_opacite.valueChanged.connect(self._dose_changee)
         self.champ_seuil = QSpinBox()
         self.champ_seuil.setRange(0, 99)
         self.champ_seuil.setValue(10)
         self.champ_seuil.setSuffix(" % du max")
-        self.champ_seuil.setToolTip("En dessous, la dose ne se superpose pas à l'image")
+        self.champ_seuil.setToolTip("En dessous, rien ne se superpose à l'image")
         self.champ_seuil.valueChanged.connect(self._dose_changee)
+        self.champ_sature = QSpinBox()
+        self.champ_sature.setRange(1, 100)
+        self.champ_sature.setValue(100)
+        self.champ_sature.setSuffix(" % du max")
+        self.champ_sature.setToolTip("Au-dessus, la couleur ne change plus")
+        self.champ_sature.valueChanged.connect(self._dose_changee)
         self.legende_dose = LegendeDose()
         self.echelle_dose = QLabel("")
         self.echelle_dose.setObjectName("discret")
         self.zone_dose = QWidget()
         disposition_dose = QVBoxLayout(self.zone_dose)
         disposition_dose.setContentsMargins(0, 0, 0, 0)
-        disposition_dose.addWidget(self.case_dose)
+        disposition_dose.addWidget(self.titre_dose)
+        ligne_case = QHBoxLayout()
+        ligne_case.addWidget(self.case_dose)
+        ligne_case.addWidget(self.choix_palette, stretch=1)
+        disposition_dose.addLayout(ligne_case)
         ligne_dose = QHBoxLayout()
         ligne_dose.addWidget(self.curseur_opacite, stretch=1)
         ligne_dose.addWidget(self.champ_seuil)
+        ligne_dose.addWidget(self.champ_sature)
         disposition_dose.addLayout(ligne_dose)
         disposition_dose.addWidget(self.legende_dose)
         disposition_dose.addWidget(self.echelle_dose)
+        self.case_forcer = QCheckBox(
+            "Superposer quand même, par les coordonnées DICOM (sans recalage)"
+        )
+        self.case_forcer.setToolTip(
+            "Les deux séries n'ont pas le même repère : rien ne garantit leur alignement."
+        )
+        self.case_forcer.toggled.connect(self._forcer_change)
 
         self.table_balises = QTableWidget(0, 2)
         self.table_balises.setHorizontalHeaderLabels(["Balise", "Valeur"])
@@ -723,6 +1090,13 @@ class VisualiseurVolume(QWidget):
             QHeaderView.ResizeMode.ResizeToContents
         )
         self.table_balises.horizontalHeader().setStretchLastSection(True)
+        self.mesures = PanneauMesures()
+        self.mesures.retrait_demande.connect(self._retrait_demande)
+        self.mesures.renommage.connect(self._renommage)
+        self.mesures.capture_demandee.connect(self.demander_capture)
+        self.onglets_droite = QTabWidget()
+        self.onglets_droite.addTab(self.table_balises, "Balises principales")
+        self.onglets_droite.addTab(self.mesures, "Mesures")
 
         droite = QWidget()
         disposition_droite = QVBoxLayout(droite)
@@ -730,15 +1104,15 @@ class VisualiseurVolume(QWidget):
         disposition_droite.addWidget(self.titre_structures)
         disposition_droite.addWidget(self.liste_structures, stretch=1)
         disposition_droite.addWidget(self.zone_dose)
-        disposition_droite.addWidget(QLabel("Balises principales"))
-        disposition_droite.addWidget(self.table_balises, stretch=2)
+        disposition_droite.addWidget(self.case_forcer)
+        disposition_droite.addWidget(self.onglets_droite, stretch=3)
 
         separation = QSplitter(Qt.Orientation.Horizontal)
         separation.addWidget(gauche)
         separation.addWidget(droite)
         separation.setStretchFactor(0, 4)
         separation.setStretchFactor(1, 1)
-        separation.setSizes([800, 240])
+        separation.setSizes([800, 300])
         disposition = QVBoxLayout(self)
         disposition.setContentsMargins(0, 0, 0, 0)
         disposition.addWidget(separation)
@@ -753,15 +1127,23 @@ class VisualiseurVolume(QWidget):
         champ.valueChanged.connect(self._champs_fenetre_changes)
         return champ
 
+    @property
+    def dose(self) -> Volume | None:
+        """Le volume superposé à l'image : une dose, une TEP, une TEMP…"""
+        return self.superposition.volume if self.superposition is not None else None
+
     # --- Contenu --------------------------------------------------------------------------
 
     def vider(self) -> None:
-        """Retire ce qui était affiché."""
+        """Retire ce qui était affiché. Les mesures restent, pour une série relue."""
         self.volume = None
-        self.dose = None
+        self.superposition = None
+        self._superposee = None
         self.structures = ()
+        self._masques.clear()
         for vue in self.vues.values():
             vue.structures = []
+            vue.masques_rois = {}
             vue.definir(None)
         self.vue_3d.structures = []
         self.vue_3d.definir(None)
@@ -772,6 +1154,7 @@ class VisualiseurVolume(QWidget):
         self.titre_structures.setVisible(False)
         self.liste_structures.setVisible(False)
         self.zone_dose.setVisible(False)
+        self.case_forcer.setVisible(False)
         self.zone_temps.setVisible(False)
 
     def afficher(
@@ -781,20 +1164,20 @@ class VisualiseurVolume(QWidget):
         dose: Volume | None = None,
         balises: Sequence[tuple[str, str]] = (),
         remarques: Sequence[str] = (),
+        superposition: Volume | None = None,
+        forcer: bool = False,
+        nom_superposition: str = "",
     ) -> None:
-        """Montre un volume, avec ses structures et sa dose s'ils partagent son repère."""
+        """Montre un volume, avec ses structures et une série superposée.
+
+        `dose` et `superposition` désignent la même chose : un second volume en couleur.
+        Il ne se superpose que s'il partage le repère de l'image, sauf avec `forcer`.
+        """
         self.volume = volume
         self.structures = tuple(structures)
-        lignes_remarques = [*volume.avertissements, *remarques]
-        self.dose = dose
-        if dose is not None and (
-            dose.cadre_reference is None
-            or dose.cadre_reference != volume.cadre_reference
-        ):
-            self.dose = None
-            lignes_remarques.append(
-                "Dose non superposée : son repère diffère de celui de l'image."
-            )
+        self._lignes_remarques = [*volume.avertissements, *remarques]
+        self._superposee = superposition if superposition is not None else dose
+        self._nom_superposee = nom_superposition
         self.t = 0
         forme = volume.donnees.shape[1:]
         self.voxel = [taille // 2 for taille in forme]
@@ -808,7 +1191,7 @@ class VisualiseurVolume(QWidget):
         self._remplissage = True
         for plan, vue in self.vues.items():
             vue.t = 0
-            vue.definir(volume, self.dose)
+            vue.definir(volume)
             curseur = self.panneaux[plan].curseur
             curseur.setRange(0, nombre_de_coupes(volume, plan) - 1)
         self.vue_3d.t = 0
@@ -825,13 +1208,17 @@ class VisualiseurVolume(QWidget):
         self.zone_temps.setVisible(volume.phases > 1)
         self._remplir_structures()
         self._remplir_balises(balises)
-        self.remarques.setText("\n".join(lignes_remarques))
-        self._preparer_dose()
+        self.case_forcer.blockSignals(True)
+        self.case_forcer.setChecked(forcer)
+        self.case_forcer.blockSignals(False)
+        self._preparer_superposition()
         self._remplissage = False
         self._montrer_volumes_utiles()
         self.definir_fenetre(bas, haut)
+        self.mesures.proposer_seuil(bas)
         self._ecrire_phase()
         self._appliquer_voxel()
+        self._reprendre_mesures()
         self._afficher_lecture(tuple(self.voxel))
 
     def _montrer_volumes_utiles(self) -> None:
@@ -887,38 +1274,75 @@ class VisualiseurVolume(QWidget):
     def _structures_changees(self, _element: QListWidgetItem) -> None:
         self._appliquer_structures()
 
-    # --- Dose -----------------------------------------------------------------------------
+    # --- Superposition --------------------------------------------------------------------
 
-    def _preparer_dose(self) -> None:
-        self.zone_dose.setVisible(self.dose is not None)
-        # Une seule fois : ce parcours de tout le volume ne suit pas le curseur d'opacité.
-        if self.dose is not None:
-            self._dose_maximale = float(np.nanmax(self.dose.donnees))
+    def _preparer_superposition(self) -> None:
+        """Superpose le second volume s'il partage le repère, ou si l'on force."""
+        autre = self._superposee
+        lignes = list(self._lignes_remarques)
+        self.superposition = None
+        refusee = autre is not None and not meme_repere(self.volume, autre)
+        if autre is not None and (not refusee or self.case_forcer.isChecked()):
+            self.superposition = Superposition.automatique(
+                self.volume, autre, forcer=True, nom=self._nom_superposee
+            )
+            self._dose_maximale = float(np.nanmax(autre.donnees))
+            self.choix_palette.setCurrentIndex(
+                self.choix_palette.findData(self.superposition.palette)
+            )
+            if self.superposition.forcee:
+                lignes.append(AVERTISSEMENT_FORCE)
+        elif refusee:
+            nom = "Dose" if autre.modalite == "RTDOSE" else "Série"
+            lignes.append(
+                f"{nom} non superposée : son repère diffère de celui de l'image."
+            )
+        self.case_forcer.setVisible(refusee)
+        self.remarques.setText("\n".join(lignes))
+        self.zone_dose.setVisible(self.superposition is not None)
+        if self.superposition is not None:
+            nom = self._nom_superposee or _nom_superposition(autre)
+            self.titre_dose.setText(f"Superposition : {nom}")
         self._dose_changee()
+
+    def _forcer_change(self, _coche: bool) -> None:
+        if self.volume is not None and not self._remplissage:
+            self._preparer_superposition()
+            self._afficher_lecture(tuple(self.voxel))
 
     def _dose_changee(self, *_args: object) -> None:
         if self.volume is None:
             return
-        dose = self.dose if self.case_dose.isChecked() else None
-        if self.dose is not None:
+        reglage = self.superposition
+        if reglage is not None:
             maximum = self._dose_maximale
-            seuil = maximum * self.champ_seuil.value() / 100.0
-            self.echelle_dose.setText(f"{seuil:.4g} à {maximum:.4g} {self.dose.unite}")
-            for vue in self.vues.values():
-                vue.dose_bas = seuil
-                vue.dose_haut = maximum
-                vue.opacite_dose = self.curseur_opacite.value() / 100.0
+            reglage.bas = maximum * self.champ_seuil.value() / 100.0
+            reglage.haut = max(maximum * self.champ_sature.value() / 100.0, reglage.bas)
+            reglage.opacite = self.curseur_opacite.value() / 100.0
+            reglage.palette = self.choix_palette.currentData()
+            self.legende_dose.palette_nom = reglage.palette
+            self.legende_dose.update()
+            self.echelle_dose.setText(
+                f"{reglage.bas:.4g} à {reglage.haut:.4g} {reglage.volume.unite}"
+            )
+        affichee = reglage if self.case_dose.isChecked() else None
         for vue in self.vues.values():
-            vue.definir_dose(dose)
+            vue.definir_superposition(affichee)
 
     # --- Navigation -----------------------------------------------------------------------
 
     def _defiler(self, plan: str, sens: int) -> None:
+        self.plan_actif = plan
         self.aller_a_la_coupe(plan, self.vues[plan].indice + sens)
 
     def _curseur_bouge(self, plan: str, valeur: int) -> None:
         if not self._remplissage and self.volume is not None:
+            self.plan_actif = plan
             self.aller_a_la_coupe(plan, valeur)
+
+    def _point_choisi(self, plan: str, voxel: Sequence[float]) -> None:
+        self.plan_actif = plan
+        self.aller_au_voxel(voxel)
 
     def aller_a_la_coupe(self, plan: str, indice: int) -> None:
         """Change de coupe dans un plan : la croix suit, et les autres vues avec elle."""
@@ -939,12 +1363,26 @@ class VisualiseurVolume(QWidget):
         self._appliquer_voxel()
         self._afficher_lecture(tuple(self.voxel))
 
+    def aller_au_point(self, point_mm: Sequence[float]) -> None:
+        """Place la croix au plus près d'une position en mm, dans le repère patient."""
+        self.aller_au_voxel(voxel_du_point(self.volume, point_mm))
+
+    def position_mm(self) -> np.ndarray:
+        """La position de la croix en mm, dans le repère patient (LPS)."""
+        z, y, x = self.voxel
+        return self.volume.vers_patient(x, y, z)
+
+    def coupes(self) -> dict[str, int]:
+        """L'indice de la coupe affichée dans chaque plan, à partir de 0."""
+        return {plan: vue.indice for plan, vue in self.vues.items()}
+
     def _appliquer_voxel(self) -> None:
         self._remplissage = True
         for plan, vue in self.vues.items():
             indice = round(pixel_du_voxel(self.volume, plan, self.voxel)[0])
             if indice != vue.indice:
                 vue.indice = indice
+                vue.annuler_trace()
                 vue.rafraichir()
             vue.croix = tuple(self.voxel)
             vue.update()
@@ -968,6 +1406,7 @@ class VisualiseurVolume(QWidget):
         self.vue_3d.demander_rendu()
         self._ecrire_phase()
         self._afficher_lecture(tuple(self.voxel))
+        self._actualiser_rois()
 
     def _ecrire_phase(self) -> None:
         if self.volume.phases > 1:
@@ -994,7 +1433,7 @@ class VisualiseurVolume(QWidget):
         self._afficher_lecture(voxel if voxel is not None else tuple(self.voxel))
 
     def texte_de_lecture(self, voxel: Sequence[float]) -> str:
-        """Dit la valeur physique d'un voxel, son unité et sa position dans le patient."""
+        """Dit la valeur physique d'un voxel, son unité, sa position et sa superposition."""
         z, y, x = (int(v) for v in voxel)
         valeur = self.volume.valeur(self.t, z, y, x)
         unite = f" {self.volume.unite}" if self.volume.unite else ""
@@ -1002,16 +1441,31 @@ class VisualiseurVolume(QWidget):
         if self.volume.geometrie_connue:
             px, py, pz = self.volume.vers_patient(x, y, z)
             morceaux.append(f"x = {px:.1f}, y = {py:.1f}, z = {pz:.1f} mm")
-        if self.dose is not None:
+        morceaux.append(f"voxel (z, y, x) = ({z}, {y}, {x})")
+        if self.superposition is not None:
             point = self.volume.vers_patient(x, y, z)
-            dose = valeur_au_point(self.dose, point, self.t)
+            autre = self.superposition.volume
+            lue = valeur_au_point(autre, point, self.t)
             texte = (
-                "hors de la grille"
-                if math.isnan(dose)
-                else f"{dose:.5g} {self.dose.unite}"
+                "hors de la grille" if math.isnan(lue) else f"{lue:.5g} {autre.unite}"
             )
-            morceaux.append(f"dose : {texte}")
+            nom = self._nom_superposee or _nom_superposition(autre)
+            morceaux.append(f"{nom} : {texte}")
         return "  |  ".join(morceaux)
+
+    def texte_position(self) -> str:
+        """La position de la croix, écrite comme une ligne de Python à coller."""
+        z, y, x = self.voxel
+        point = self.position_mm()
+        coupes = ", ".join(f"{plan} {indice}" for plan, indice in self.coupes().items())
+        return (
+            f"position_mm = ({point[0]:.2f}, {point[1]:.2f}, {point[2]:.2f})  "
+            f"# voxel (z, y, x) = ({z}, {y}, {x}) ; coupes : {coupes}"
+        )
+
+    def copier_position(self) -> None:
+        if self.volume is not None:
+            QApplication.clipboard().setText(self.texte_position())
 
     def _afficher_lecture(self, voxel: Sequence[float]) -> None:
         self.lecture.setText(self.texte_de_lecture(voxel))
@@ -1033,6 +1487,11 @@ class VisualiseurVolume(QWidget):
         self.vue_3d.bas = bas
         self.vue_3d.haut = haut
         self.vue_3d.demander_rendu()
+
+    @property
+    def fenetre(self) -> tuple[float, float]:
+        vue = self.vues["axial"]
+        return vue.bas, vue.haut
 
     def _fenetre_choisie(self, _rang: int) -> None:
         if self.volume is None:
@@ -1065,3 +1524,291 @@ class VisualiseurVolume(QWidget):
     def _mode_3d_change(self, _rang: int) -> None:
         self.vue_3d.mode = self.choix_3d.currentData()
         self.vue_3d.demander_rendu()
+
+    # --- Outils : ROI, profils, annotations -----------------------------------------------
+
+    def choisir_outil(self, cle: str) -> None:
+        """Change l'outil de la souris : naviguer, tracer une ROI, un profil, annoter."""
+        self.boutons_outils[cle].setChecked(True)
+        for vue in self.vues.values():
+            vue.annuler_trace()
+            vue.outil = cle
+        if cle == "seuil":
+            self.onglets_droite.setCurrentWidget(self.mesures)
+            self.mesures.onglets.setCurrentIndex(0)
+
+    def _demander_texte(self, titre: str) -> str | None:
+        texte, accepte = QInputDialog.getText(self, titre, "Texte de l'annotation :")
+        return texte if accepte else None
+
+    def _nouveau_nom(self, nature: str) -> str:
+        self._compteurs[nature] += 1
+        return f"{nature}_{self._compteurs[nature]}"
+
+    def _forme_tracee(self, plan: str, outil: str, pixels: np.ndarray) -> None:
+        """Une forme tracée à la souris devient une ROI, un profil ou une annotation, en mm."""
+        if self.volume is None:
+            return
+        self.plan_actif = plan
+        indice = self.vues[plan].indice
+        points = np.array(
+            [point_du_pixel(self.volume, plan, indice, li, co) for li, co in pixels]
+        )
+        if outil == "profil":
+            self.ajouter_profil(points[0], points[-1])
+        elif outil in ("rectangle", "ellipse", "polygone", "main_levee"):
+            forme = "polygone" if outil == "main_levee" else outil
+            self.ajouter_roi(ROI(self._nouveau_nom("roi"), forme, plan, indice, points))
+        elif outil == "sphere":
+            rayon = float(np.linalg.norm(points[-1] - points[0]))
+            self.ajouter_roi(
+                ROI(
+                    self._nouveau_nom("roi"),
+                    "sphere",
+                    centre_mm=points[0],
+                    rayon_mm=rayon,
+                )
+            )
+        elif outil == "seuil":
+            reglages = self.mesures.reglages_seuil()
+            sur_la_coupe = reglages["sur_la_coupe"]
+            self.ajouter_roi(
+                ROI(
+                    self._nouveau_nom("roi"),
+                    "seuil",
+                    plan if sur_la_coupe else None,
+                    indice if sur_la_coupe else None,
+                    seuil_bas=reglages["seuil_bas"],
+                    seuil_haut=reglages["seuil_haut"],
+                    pourcentage_du_max=reglages["pourcentage_du_max"],
+                    graine_mm=points[0] if reglages["connexe"] else None,
+                )
+            )
+        elif outil == "fleche":
+            self.ajouter_annotation(AnnotationImage("fleche", plan, indice, points))
+        elif outil == "texte":
+            texte = self.demander_texte("Annotation")
+            if texte:
+                self.ajouter_annotation(
+                    AnnotationImage("texte", plan, indice, points[:1], texte)
+                )
+
+    def ajouter_roi(self, roi: ROI) -> ROI:
+        """Ajoute une ROI, en mm : ses statistiques se calculent aussitôt."""
+        if roi.couleur == ROI.__dataclass_fields__["couleur"].default:
+            roi.couleur = _COULEURS_ROI[len(self.rois) % len(_COULEURS_ROI)]
+        self.rois.append(roi)
+        self._noter_cadre()
+        self._actualiser_rois()
+        self.onglets_droite.setCurrentWidget(self.mesures)
+        self.mesures.onglets.setCurrentIndex(0)
+        self.mesures_changees.emit()
+        return roi
+
+    def ajouter_profil(
+        self,
+        depart_mm: Sequence[float],
+        arrivee_mm: Sequence[float],
+        nom: str | None = None,
+    ) -> Profil:
+        """Trace un profil entre deux positions en mm, sur l'image affichée."""
+        un = profil(
+            self.volume,
+            depart_mm,
+            arrivee_mm,
+            self.t,
+            nom=nom or self._nouveau_nom("profil"),
+        )
+        self.profils.append(un)
+        self._noter_cadre()
+        self._actualiser_profils()
+        self.onglets_droite.setCurrentWidget(self.mesures)
+        self.mesures.onglets.setCurrentIndex(1)
+        self.mesures_changees.emit()
+        return un
+
+    def ajouter_annotation(self, annotation: AnnotationImage) -> AnnotationImage:
+        self.annotations.append(annotation)
+        self._noter_cadre()
+        self._actualiser_annotations()
+        self.mesures_changees.emit()
+        return annotation
+
+    def effacer_mesures(self) -> None:
+        """Retire toutes les ROI, tous les profils et toutes les annotations."""
+        self.rois.clear()
+        self.profils.clear()
+        self.annotations.clear()
+        self._masques.clear()
+        self._compteurs = {"roi": 0, "profil": 0}
+        self._cadre_mesures = None
+        if self.volume is not None:
+            self._actualiser_rois()
+            self._actualiser_profils()
+            self._actualiser_annotations()
+        self.mesures_changees.emit()
+
+    def _noter_cadre(self) -> None:
+        self._cadre_mesures = self.volume.cadre_reference
+
+    def _reprendre_mesures(self) -> None:
+        """Les mesures restent si la nouvelle image a le même repère ; sinon, elles partent."""
+        if self.rois or self.profils or self.annotations:
+            meme = (
+                self._cadre_mesures is not None
+                and self._cadre_mesures == self.volume.cadre_reference
+            )
+            if not meme:
+                self.rois.clear()
+                self.profils.clear()
+                self.annotations.clear()
+                self._cadre_mesures = None
+            else:
+                # Les profils se relisent sur la nouvelle image.
+                self.profils = [
+                    profil(self.volume, p.depart_mm, p.arrivee_mm, self.t, nom=p.nom)
+                    for p in self.profils
+                ]
+        self._actualiser_rois()
+        self._actualiser_profils()
+        self._actualiser_annotations()
+
+    def _masque(self, roi: ROI) -> np.ndarray:
+        cle = id(roi)
+        if cle not in self._masques:
+            self._masques[cle] = roi.masque(self.volume, self.t)
+        return self._masques[cle]
+
+    def statistiques_rois(
+        self,
+    ) -> list[tuple[StatistiquesROI, StatistiquesROI | None]]:
+        """Pour chaque ROI : ses statistiques sur l'image, puis sur la superposition."""
+        resultats = []
+        for roi in self.rois:
+            masque = self._masque(roi)
+            image = statistiques(roi, self.volume, self.t, masque=masque)
+            autre = None
+            if self.superposition is not None:
+                autre = statistiques(
+                    roi,
+                    self.volume,
+                    self.t,
+                    source=self.superposition.volume,
+                    masque=masque,
+                )
+            resultats.append((image, autre))
+        return resultats
+
+    def _actualiser_rois(self) -> None:
+        self._masques.clear()
+        if self.volume is None:
+            return
+        masques = {
+            id(roi): self._masque(roi) for roi in self.rois if roi.forme == "seuil"
+        }
+        for vue in self.vues.values():
+            vue.rois = list(self.rois)
+            vue.masques_rois = masques
+            vue.update()
+        self.mesures.montrer_rois(self.rois, self.statistiques_rois())
+
+    def _actualiser_profils(self) -> None:
+        for vue in self.vues.values():
+            vue.profils = list(self.profils)
+            vue.update()
+        self.mesures.montrer_profils(self.profils)
+
+    def _actualiser_annotations(self) -> None:
+        for vue in self.vues.values():
+            vue.annotations = list(self.annotations)
+            vue.update()
+        self.mesures.montrer_annotations(self.annotations)
+
+    def _retrait_demande(self, nature: str, rang: int) -> None:
+        listes = {
+            "roi": self.rois,
+            "profil": self.profils,
+            "annotation": self.annotations,
+        }
+        liste = listes[nature]
+        if 0 <= rang < len(liste):
+            del liste[rang]
+            {
+                "roi": self._actualiser_rois,
+                "profil": self._actualiser_profils,
+                "annotation": self._actualiser_annotations,
+            }[nature]()
+            self.mesures_changees.emit()
+
+    def _renommage(self, nature: str, rang: int, texte: str) -> None:
+        if nature == "annotation":
+            self.annotations[rang].texte = texte
+            self._actualiser_annotations()
+        elif texte:
+            liste = self.rois if nature == "roi" else self.profils
+            liste[rang].nom = texte
+            for vue in self.vues.values():
+                vue.update()
+            if nature == "profil":
+                self.mesures.graphe.tracer(self.profils)
+        self.mesures_changees.emit()
+
+    # --- Capture --------------------------------------------------------------------------
+
+    def capturer(self, plan: str | None = None) -> VueCapturee:
+        """Ce que montre une coupe, avec ses mesures en éléments vectoriels."""
+        plan = plan or self.plan_actif
+        superposition = self.superposition if self.case_dose.isChecked() else None
+        return capturer_coupe(
+            self.volume,
+            plan,
+            self.vues[plan].indice,
+            self.fenetre,
+            self.t,
+            superposition,
+            self.structures_visibles(),
+            self.rois,
+            self.profils,
+            self.annotations,
+        )
+
+    def enregistrer_svg(self, chemin: str | Path, plan: str | None = None) -> Path:
+        """Écrit la capture d'une coupe en SVG : annotations et ROI restent modifiables."""
+        return ecrire_svg(self.capturer(plan), chemin)
+
+    def _choisir_fichier_svg(self) -> str:
+        chemin, _filtre = QFileDialog.getSaveFileName(
+            self, "Capture de la coupe", "capture.svg", "SVG (*.svg)"
+        )
+        return chemin
+
+    def demander_capture(self) -> None:
+        """La coupe active en SVG : dans la page si l'hôte le permet, sinon dans un fichier."""
+        if self.volume is None:
+            return
+        enregistreur = self.mesures.enregistreur
+        if enregistreur is not None:
+            with tempfile.TemporaryDirectory() as dossier:
+                vue = self.capturer()
+                chemin = ecrire_svg(vue, Path(dossier) / "capture.svg")
+                try:
+                    self.mesures.message.setText(
+                        enregistreur.enregistrer_capture(chemin, vue.titre)
+                    )
+                except ValueError as erreur:
+                    self.mesures.message.setText(str(erreur))
+            return
+        chemin = self.choisir_fichier_svg()
+        if chemin:
+            self.enregistrer_svg(chemin)
+            self.mesures.message.setText(f"Capture écrite dans {Path(chemin).name}.")
+
+
+_COULEURS_ROI: tuple[tuple[int, int, int], ...] = (
+    (0, 200, 255),
+    (255, 99, 132),
+    (120, 220, 80),
+    (255, 170, 0),
+    (190, 120, 255),
+    (255, 255, 255),
+)

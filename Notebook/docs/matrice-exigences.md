@@ -64,9 +64,31 @@ Un test vérifie que chaque test cité ici existe (`tests/test_scenario.py`). Le
 | Fichier altéré signalé à l'affichage | `tests/test_interface_photos.py::test_un_fichier_altere_est_signale` | Vérifié |
 | Fichier manquant signalé à l'affichage | `tests/test_interface_photos.py::test_un_fichier_manquant_est_signale_sans_plantage` | Vérifié |
 | Aucun DICOM hors de l'onglet DICOM | `tests/test_interface_photos.py::test_un_dicom_n_entre_pas_dans_l_archive` | Vérifié dans l'interface ; l'API Python `importer_copie` ne le refuse pas |
-| Import sans option : pseudonymisé | `tests/test_dicom_import.py::test_un_import_sans_option_particuliere_est_pseudonymise` | Vérifié sur fichiers synthétiques |
+| Import depuis un script sans option : pseudonymisé | `tests/test_dicom_import.py::test_un_import_sans_option_particuliere_est_pseudonymise` | Vérifié sur fichiers synthétiques |
+| Import dans l'interface : conservé tel quel par défaut, sans question pour un nom de CQ, nom du patient affiché | `tests/test_interface_dicom.py::test_un_cq_se_garde_tel_quel_par_defaut_sans_question` | Vérifié sur fichiers synthétiques |
+| Pseudonymiser sur demande | `tests/test_interface_dicom.py::test_importer_pseudonymise_sur_demande_et_enregistre_dans_la_page` | Vérifié sur fichiers synthétiques |
 | Fantôme identique octet pour octet | `tests/test_dicom_import.py::test_un_fichier_fantome_reste_identique` | Vérifié |
-| Fantôme qui ressemble à un patient : avertissement | `tests/test_interface_dicom.py::test_un_fantome_suspect_demande_confirmation_et_peut_etre_annule` | Vérifié |
+| Fichiers qui ressemblent à un patient : question (pseudonymiser par défaut, garder, annuler) | `tests/test_interface_dicom.py::test_un_patient_suspect_demande_et_peut_etre_annule` | Vérifié |
+| La question propose de pseudonymiser par défaut | `tests/test_interface_dicom.py::test_la_question_propose_de_pseudonymiser_par_defaut` | Vérifié |
+| Identifiant d'une pièce jointe lu par l'API | `tests/test_interface_photos.py::test_une_piece_jointe_recoit_un_identifiant_lu_par_l_api` | Vérifié |
+| Recherche d'un fichier par identifiant dans toute l'archive | `tests/test_api.py::test_un_identifiant_partage_demande_de_preciser` | Vérifié |
+| Une page qui ne se relirait pas n'est jamais écrite | `tests/test_api.py::test_une_page_qui_ne_se_relirait_pas_n_est_jamais_ecrite` | Vérifié |
+| Profil 1D : valeurs le long d'un segment, en mm | `tests/test_outils_image.py::test_un_profil_lit_les_valeurs_le_long_du_segment` | Vérifié sur données synthétiques |
+| ROI 2D : voxels, volume, moyenne, écart type | `tests/test_outils_image.py::test_un_rectangle_compte_ses_pixels_et_lit_moyenne_et_ecart_type` | Vérifié sur données synthétiques |
+| ROI sphérique 3D : volume attendu | `tests/test_outils_image.py::test_une_sphere_a_le_volume_attendu_et_se_voit_dans_les_trois_plans` | Vérifié sur données synthétiques |
+| Seuil 3D, région d'un seul tenant autour du clic | `tests/test_outils_image.py::test_un_seuil_3d_avec_graine_ne_garde_que_sa_tache` | Vérifié sur données synthétiques |
+| Seuil en % du maximum dans une sphère | `tests/test_outils_image.py::test_un_seuil_en_pourcentage_du_max_dans_une_sphere` | Vérifié sur données synthétiques |
+| Dose lue dans une ROI dessinée sur le scanner | `tests/test_outils_image.py::test_une_dose_se_lit_dans_une_roi_dessinee_sur_le_scanner` | Vérifié sur données synthétiques |
+| Repères différents : superposés seulement si l'on force, et signalés | `tests/test_interface_visualiseur_outils.py::test_un_autre_repere_se_superpose_seulement_si_l_on_force` | Vérifié sur données synthétiques |
+| TEP choisie comme superposition dans l'onglet DICOM | `tests/test_interface_dicom_mesures.py::test_une_tep_se_choisit_comme_superposition` | Vérifié sur données synthétiques |
+| Outils à la souris : rectangle, polygone, sphère, seuil | `tests/test_interface_visualiseur_outils.py::test_le_seuil_clique_garde_la_tache_et_se_voit_sur_l_image` | Vérifié sur données synthétiques |
+| Profils enregistrés en tableau avec leur graphe | `tests/test_interface_dicom_mesures.py::test_les_profils_s_enregistrent_en_tableau_avec_leur_graphe` | Vérifié sur données synthétiques |
+| ROI enregistrées en tableau, définition comprise | `tests/test_interface_dicom_mesures.py::test_les_roi_s_enregistrent_avec_leur_definition` | Vérifié sur données synthétiques |
+| Capture SVG aux éléments modifiables | `tests/test_outils_image.py::test_une_capture_svg_garde_ses_elements_modifiables` | Vérifié sur données synthétiques |
+| Capture SVG jointe et affichée dans les notes | `tests/test_interface_dicom_mesures.py::test_une_capture_svg_rejoint_les_notes_et_se_lit_par_qt` | Vérifié sur données synthétiques |
+| Visualiseur depuis Python : état lu par le script | `tests/test_visualisation.py::test_visualiser_sans_attendre_rend_un_objet_qui_lit_l_etat` | Vérifié sur données synthétiques |
+| Visualiseur depuis Jupyter : boucle Qt branchée seule | `tests/test_visualisation.py::test_jupyter_branche_la_boucle_qt_tout_seul` | Vérifié sur données synthétiques |
+| `import medphystools` ne charge pas le visualiseur | `tests/test_visualisation.py::test_importer_medphystools_ne_charge_ni_qt_ni_le_visualiseur` | Vérifié sur données synthétiques |
 | Aucune balise de la liste dans la copie | `tests/test_dicom_import.py::test_aucune_balise_de_la_liste_ne_reste_dans_la_copie` | Vérifié |
 | Aucun octet identifiant dans la copie | `tests/test_dicom_import.py::test_aucun_octet_identifiant_ne_reste_dans_la_copie` | Vérifié sur fichiers synthétiques |
 | Aucun nom de fichier dans `page.json`, Git ou l'index | `tests/test_dicom_import.py::test_aucun_nom_de_fichier_n_atteint_l_archive` | Vérifié |

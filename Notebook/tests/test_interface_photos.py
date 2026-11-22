@@ -212,7 +212,7 @@ def test_deposer_un_fichier_sur_l_onglet_de_fichiers_le_joint(espace, tmp_path):
     source.write_text("données", encoding="utf-8")
     deposer(fichiers, [source])
     assert [p.chemin for p in espace.pieces.pieces] == ["pieces_jointes/export.txt"]
-    assert fichiers.table.item(0, 0).text() == "pieces_jointes/export.txt"
+    assert fichiers.table.item(0, 3).text() == "export.txt"
 
 
 # --- Annotation -------------------------------------------------------------------------
@@ -788,7 +788,7 @@ def test_une_photo_affichee_ne_se_retire_pas_depuis_l_onglet_de_fichiers(
     espace, notes, fichiers, photo, monkeypatch
 ):
     notes.ajouter_fichiers([photo])
-    assert fichiers.table.item(0, 0).text() == "pieces_jointes/montage.png"
+    assert fichiers.table.item(0, 3).text() == "montage.png"
 
     monkeypatch.setattr(fichiers, "_confirmer_retrait", lambda _n: True)
     fichiers.table.setCurrentCell(0, 0)
@@ -839,9 +839,10 @@ def test_les_cases_non_modifiables_ne_s_editent_pas(
     assert fichiers.table.item(0, 5).flags() & modifiable
     assert not fichiers.table.item(0, 1).flags() & modifiable
     assert not fichiers.table.item(0, 3).flags() & modifiable
-    assert not fichiers.table.item(1, 0).flags() & modifiable
-    # Le commentaire d'une pièce jointe se modifie, mais pas son nom.
+    # L'identifiant et le commentaire d'une pièce jointe se modifient, pas son fichier.
+    assert fichiers.table.item(1, 0).flags() & modifiable
     assert fichiers.table.item(1, 5).flags() & modifiable
+    assert not fichiers.table.item(1, 3).flags() & modifiable
 
 
 def test_une_reference_conservee_qui_n_est_pas_un_fichier_reste_dans_l_onglet(
@@ -1144,6 +1145,9 @@ def test_le_double_clic_ecrit_le_commentaire_et_ouvre_ailleurs(
     assert ouverts == []
     fichiers.table.setCurrentCell(0, 0)
     fichiers._double_clic(fichiers.table.model().index(0, 0))
+    assert ouverts == []
+    fichiers.table.setCurrentCell(0, 3)
+    fichiers._double_clic(fichiers.table.model().index(0, 3))
     assert len(ouverts) == 1
 
 
@@ -1245,3 +1249,54 @@ def test_changer_de_page_oublie_les_pieces_de_la_precedente(espace, notes, photo
     assert espace.creer_page(DescriptionPage("Autre", HEURE, "G.", None, ()))
     assert espace.pieces.pieces == ()
     assert espace.editeurs()[0].photos == []
+
+
+# --- Identifiant d'une pièce jointe -------------------------------------------------------
+
+
+def test_une_piece_jointe_recoit_un_identifiant_lu_par_l_api(
+    espace, fichiers, export, monkeypatch
+):
+    choisir(monkeypatch, fichiers, export)
+    fichiers.demander_jointure()
+    assert fichiers.table.horizontalHeaderItem(0).text() == "Identifiant"
+    assert fichiers.table.item(0, 0).text() == ""
+    assert fichiers.table.item(0, 3).text() == "Export constructeur.txt"
+    element = fichiers.table.item(0, 0)
+    element.setText("export_jaszczak_1")
+    # Réécrire la table pendant la saisie détruirait la case modifiée.
+    assert fichiers.table.item(0, 0) is element
+    assert espace.enregistrer_maintenant()
+    assert espace.erreurs == []
+    p = espace.archive.page(espace.page.id)
+    assert p.fichiers["export_jaszczak_1"].read_text(encoding="utf-8") == "données"
+    assert espace.archive.fichier("export_jaszczak_1").name == "Export constructeur.txt"
+
+
+def test_un_identifiant_invalide_ou_deja_pris_bloque_l_enregistrement(
+    espace, fichiers, export, monkeypatch, tmp_path
+):
+    choisir(monkeypatch, fichiers, export)
+    fichiers.demander_jointure()
+    fichiers.table.item(0, 0).setText("deux mots")
+    assert any("deux mots" in e for e in espace.saisies_incompletes())
+    assert not espace.enregistrer_maintenant()
+    # Rien d'illisible n'a été écrit : la page se relit, sans cet identifiant.
+    assert espace.archive.lire_page(espace.page.id).pieces_jointes == ()
+
+    second = tmp_path / "second.txt"
+    second.write_text("autre", encoding="utf-8")
+    choisir(monkeypatch, fichiers, second)
+    fichiers.demander_jointure()
+    fichiers.table.item(0, 0).setText("montage")
+    fichiers.table.item(1, 0).setText("montage")
+    assert any("montage" in e for e in espace.saisies_incompletes())
+    fichiers.table.item(1, 0).setText("")
+    assert espace.saisies_incompletes() == []
+    assert espace.enregistrer_maintenant()
+    assert [
+        p.identifiant for p in espace.archive.lire_page(espace.page.id).pieces_jointes
+    ] == [
+        "montage",
+        None,
+    ]

@@ -11,12 +11,17 @@ Usage visé :
     p.mesures["activite"].budget        # budget complet, ligne par ligne
     p.tableau("decroissance")           # DataFrame pandas, unités dans attrs["unites"]
     p.fichiers["serie_ct"]              # chemin vérifié par empreinte
+    p.fichiers["photo_montage"]         # une pièce jointe, par son identifiant
+
+    arc.fichier("jaszczak_1_acquis_1", tags=["tep"])   # dans toute l'archive
+    arc.chercher_fichiers("jaszczak_1_acquis_1")      # tous les fichiers de ce nom
 """
 
 from __future__ import annotations
 
 import math
 from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, overload
@@ -141,9 +146,11 @@ class Mesures(Mapping[str, "MesureLue | Identifiant | Tableau | Fichier"]):
 
 
 class FichiersLus(Mapping[str, Path]):
-    """Les fichiers bruts d'une page : l'accès à un fichier vérifie son empreinte.
+    """Les fichiers d'une page : l'accès à un fichier vérifie son empreinte.
 
-    Lister les fichiers ou tester leur présence ne lit aucun fichier brut.
+    On y trouve les fichiers bruts et les séries DICOM par leur nom, et les pièces jointes et
+    les photos par leur identifiant, quand elles en ont un. Lister les fichiers ou tester leur
+    présence ne lit aucun fichier.
     """
 
     def __init__(self, archive: Archive, page: Page) -> None:
@@ -151,7 +158,9 @@ class FichiersLus(Mapping[str, Path]):
         self._page = page
 
     def _noms(self) -> list[str]:
-        return [g.nom for g in self._page.mesures if isinstance(g, Fichier)]
+        bruts = [g.nom for g in self._page.mesures if isinstance(g, Fichier)]
+        pieces = [p.identifiant for p in self._page.pieces_jointes if p.identifiant]
+        return bruts + pieces
 
     def __getitem__(self, nom: str) -> Path:
         if nom not in self._noms():
@@ -166,6 +175,28 @@ class FichiersLus(Mapping[str, Path]):
 
     def __len__(self) -> int:
         return len(self._noms())
+
+
+@dataclass(frozen=True)
+class FichierTrouve:
+    """Un fichier trouvé dans l'archive par son identifiant, sans l'avoir encore lu."""
+
+    archive: Archive = field(repr=False)
+    id_page: str
+    titre_page: str
+    date_mesure: datetime
+    identifiant: str
+    nature: str
+    piece_jointe: str | None = field(default=None, repr=False)
+
+    @property
+    def chemin(self) -> Path:
+        """Le chemin du fichier, après vérification de son empreinte."""
+        return self.archive.chemin_fichier(self.id_page, self.identifiant)
+
+    def page(self) -> PageLue:
+        """Relit la page qui contient ce fichier."""
+        return self.archive.page(self.id_page)
 
 
 class PageLue:

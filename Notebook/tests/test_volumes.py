@@ -22,7 +22,7 @@ from fabrique_dicom import (
 )
 from pydicom.uid import JPEG2000Lossless, JPEGLSLossless, RLELossless
 
-from medphystools.dicom import ErreurDicom
+from medphystools.dicom import ErreurDicom, pseudonymiser
 from medphystools.volumes import (
     balises_principales,
     construire_volume,
@@ -653,20 +653,22 @@ def test_la_vue_3d_reste_rapide_sans_opengl():
 # --- Balises ------------------------------------------------------------------------------
 
 
-def test_les_balises_affichees_n_identifient_personne_meme_pour_un_fantome():
+def test_les_balises_affichees_montrent_l_examen_d_un_fichier_garde_tel_quel():
     jeu = serie_ct(coupes=1)[0]
     balises = dict(balises_principales(jeu))
     assert balises["Modalité"] == "CT"
     assert float(balises["kV"]) == 120.0
+    assert balises["Nom du patient"] == str(jeu.PatientName)
     texte = " ".join(f"{k} {v}" for k, v in balises.items())
-    for interdit in (
-        "DUPONT",
-        "IPP-123456",
-        "19600215",
-        "Lilas",
-        "MARTIN",
-        "Nulle-Part",
-    ):
+    # Liste fermée : l'adresse, la naissance et les autres personnes restent cachées.
+    for interdit in ("19600215", "Lilas", "MARTIN", "Nulle-Part"):
+        assert interdit not in texte
+
+
+def test_les_balises_d_un_fichier_pseudonymise_n_identifient_personne():
+    jeu = pseudonymiser(serie_ct(coupes=1)[0])
+    texte = " ".join(f"{k} {v}" for k, v in balises_principales(jeu))
+    for interdit in ("DUPONT", "IPP-123456", "19600215", "Lilas", "MARTIN"):
         assert interdit not in texte
 
 

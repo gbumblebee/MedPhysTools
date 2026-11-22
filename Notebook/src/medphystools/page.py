@@ -46,7 +46,7 @@ from medphystools.unites import (
     verifier_unite,
 )
 
-VERSION_SCHEMA = 5
+VERSION_SCHEMA = 6
 MOTIF_ID_PAGE = r"^\d{4}-\d{2}-\d{2}_[a-z0-9]+(-[a-z0-9]+)*_\d{4,}$"
 # Format : site.service.modalite.fabricant-modele.numero-serie
 MOTIF_MACHINE = r"^[^.\s]+\.[^.\s]+\.[^.\s]+\.[^.\s]+-[^.\s]+\.[^.\s]+$"
@@ -389,7 +389,7 @@ class DicomImporte(_Modele):
 
     @property
     def traitement(self) -> str:
-        return "Pseudonymisé" if self.mode == "pseudonymise" else "Fantôme, tel quel"
+        return "Pseudonymisé" if self.mode == "pseudonymise" else "Conservé tel quel"
 
     @property
     def resume(self) -> str:
@@ -625,11 +625,16 @@ Grandeur = Annotated[
 
 
 class PieceJointe(_Modele):
-    """Photo, PDF ou note scannée de `pieces_jointes/`, hors de Git."""
+    """Photo, PDF ou note scannée de `pieces_jointes/`, hors de Git.
+
+    `identifiant`, facultatif (format 6), la retrouve depuis un script comme un fichier
+    brut : `p.fichiers["montage_1"]`. Il partage l'espace des noms de la page.
+    """
 
     chemin: CheminPieceJointe
     empreinte: Empreinte
     commentaire: str = ""
+    identifiant: Nom | None = None
 
 
 class Annotation(_Modele):
@@ -854,6 +859,16 @@ class Page(_Modele):
         if doublons:
             raise ValueError(
                 f"Noms présents plusieurs fois dans la page : {', '.join(doublons)}."
+            )
+
+        identifiants = [p.identifiant for p in self.pieces_jointes if p.identifiant]
+        doublons = sorted(
+            {i for i in identifiants if identifiants.count(i) > 1 or i in noms}
+        )
+        if doublons:
+            raise ValueError(
+                f"Identifiants de pièces jointes déjà pris dans la page : "
+                f"{', '.join(doublons)}."
             )
 
         fichiers = [g.fichier for g in self.mesures if isinstance(g, Tableau)]

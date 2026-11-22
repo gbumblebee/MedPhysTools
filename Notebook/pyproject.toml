@@ -47,6 +47,9 @@ dev = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = [
+    "vraie_question_patient: laisse s'ouvrir la vraie question avant d'importer un patient",
+]
 
 [tool.ruff]
 # Les exemples de code de la documentation gardent leur mise en forme.

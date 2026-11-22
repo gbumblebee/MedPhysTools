@@ -75,7 +75,7 @@ Le champ `nature` donne le type de chaque élément de `mesures` :
 
 ## Pièces jointes et photos annotées
 
-`pieces_jointes` donne le `chemin`, l'`empreinte` et le `commentaire` de chaque fichier de `pieces_jointes/`, qui reste hors de Git. Un fichier retiré d'une page reste sur le disque : les anciennes versions de la page y renvoient encore.
+`pieces_jointes` donne le `chemin`, l'`empreinte` et le `commentaire` de chaque fichier de `pieces_jointes/`, qui reste hors de Git. À partir du format 6 de la page, un `identifiant` facultatif la retrouve depuis un script, comme le nom d'un fichier brut : il suit les mêmes règles qu'un nom de grandeur et ne peut pas reprendre un nom déjà pris dans la page. Un fichier retiré d'une page reste sur le disque : les anciennes versions de la page y renvoient encore.
 
 Un onglet de notes liste ses `photos` : `chemin` d'une pièce jointe, `legende` et `annotations`. L'image n'est jamais modifiée : tout est dans `page.json`. Une annotation a une `forme` (`point`, `fleche`, `rectangle`, `ellipse`, `trace`), des `points` et un `texte`. Les coordonnées vont de 0 à 1, à partir du coin haut gauche, sur l'image redressée selon son orientation EXIF. Une photo qui est la capture d'un graphe garde son origine dans `capture` : `tableau` et `empreinte_donnees`.
 
@@ -131,7 +131,7 @@ Une série importée est une grandeur `fichier` de `type_fichier` `dicom`, stock
 
 | Champ | Contenu |
 |---|---|
-| `mode` | `pseudonymise` ou `fantome` (fichiers conservés octet pour octet) |
+| `mode` | `pseudonymise` ou `fantome` (fichiers conservés octet pour octet, nom du patient compris : CQ, fantôme) |
 | `modalite` | Modalité DICOM : `CT`, `RTDOSE`, `RTSTRUCT`… |
 | `study_instance_uid`, `series_instance_uid` | UID de l'étude et de la série |
 | `frame_of_reference_uid` | Repère commun, facultatif : il relie une dose et des structures à une image |

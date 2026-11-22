@@ -398,3 +398,107 @@ def test_une_page_illisible_ne_gene_que_son_propre_acces(arc):
     assert pages[1].id == ID_PAGE
     with pytest.raises(ValueError, match="mettre à jour"):
         pages[0]
+
+
+# --- Identifiants des fichiers ----------------------------------------------------------
+
+
+def _joindre(arc, id_page, tmp_path, nom, contenu, identifiant):
+    source = tmp_path / nom
+    source.write_bytes(contenu)
+    piece = arc.joindre_fichier(id_page, source)
+    page = arc.lire_page(id_page)
+    piece = piece.model_copy(update={"identifiant": identifiant})
+    donnees = page.model_dump()
+    donnees["pieces_jointes"] = [*donnees["pieces_jointes"], piece.model_dump()]
+    arc.modifier_page(Page.model_validate(donnees))
+
+
+def _deuxieme_page(arc, tmp_path, jour, tags):
+    instant = HEURE.replace(day=jour)
+    page = Page(
+        id=f"2026-11-{jour:02d}_cq-tep_{jour:04d}",
+        titre=f"CQ TEP du {jour}",
+        date_mesure=instant,
+        date_saisie=instant,
+        auteur="G.",
+        tags=tags,
+    )
+    arc.creer_page(page)
+    return page.id
+
+
+def test_une_piece_jointe_se_lit_par_son_identifiant(arc, tmp_path):
+    _joindre(arc, ID_PAGE, tmp_path, "montage.png", b"photo", "photo_montage")
+    p = arc.page(ID_PAGE)
+    assert list(p.fichiers) == ["serie_ct", "photo_montage"]
+    assert p.fichiers["photo_montage"].read_bytes() == b"photo"
+
+
+def test_une_piece_jointe_alteree_est_signalee(arc, tmp_path):
+    _joindre(arc, ID_PAGE, tmp_path, "montage.png", b"photo", "photo_montage")
+    chemin = arc.page(ID_PAGE).fichiers["photo_montage"]
+    chemin.write_bytes(b"retouchee")
+    with pytest.raises(FichierAltere):
+        arc.page(ID_PAGE).fichiers["photo_montage"]
+
+
+def test_un_identifiant_ne_reprend_pas_le_nom_d_une_grandeur(arc, tmp_path):
+    with pytest.raises(ValueError, match="déjà pris"):
+        _joindre(arc, ID_PAGE, tmp_path, "montage.png", b"photo", "activite")
+    with pytest.raises(ValueError, match="invalide"):
+        _joindre(arc, ID_PAGE, tmp_path, "montage.png", b"photo", "deux mots")
+
+
+def test_chercher_un_fichier_dans_toute_l_archive(arc, tmp_path):
+    autre = _deuxieme_page(arc, tmp_path, 20, ["tep"])
+    _joindre(arc, autre, tmp_path, "acq.png", b"un", "jaszczak_1_acquis_1")
+    trouves = arc.chercher_fichiers("jaszczak_1_acquis_1")
+    assert [(t.id_page, t.nature) for t in trouves] == [(autre, "pièce jointe")]
+    assert trouves[0].chemin.read_bytes() == b"un"
+    assert trouves[0].page().titre == "CQ TEP du 20"
+    assert arc.fichier("jaszczak_1_acquis_1").read_bytes() == b"un"
+    # Un fichier brut se cherche par son nom, comme une pièce jointe.
+    assert [t.nature for t in arc.chercher_fichiers("serie_ct")] == ["fichier brut"]
+    assert arc.fichier("serie_ct").read_bytes() == b"pixels"
+
+
+def test_un_identifiant_partage_demande_de_preciser(arc, tmp_path):
+    premiere = _deuxieme_page(arc, tmp_path, 20, ["tep"])
+    seconde = _deuxieme_page(arc, tmp_path, 21, ["tep", "mensuel"])
+    _joindre(arc, premiere, tmp_path, "a.png", b"un", "jaszczak_1")
+    _joindre(arc, seconde, tmp_path, "b.png", b"deux", "jaszczak_1")
+    assert [t.id_page for t in arc.chercher_fichiers("jaszczak_1")] == [
+        seconde,
+        premiere,
+    ]
+    with pytest.raises(ValueError, match="2 fichiers") as erreur:
+        arc.fichier("jaszczak_1")
+    assert premiere in str(erreur.value) and seconde in str(erreur.value)
+    assert arc.fichier("jaszczak_1", tags=["mensuel"]).read_bytes() == b"deux"
+    assert arc.fichier("jaszczak_1", jusqua="2026-11-20").read_bytes() == b"un"
+
+
+def test_un_identifiant_inconnu_ou_seulement_dans_le_texte(arc, tmp_path):
+    autre = _deuxieme_page(arc, tmp_path, 20, ["tep"])
+    page = arc.lire_page(autre)
+    arc.modifier_page(page.model_copy(update={"description": "voir jaszczak_1"}))
+    assert arc.chercher_fichiers("jaszczak_1") == []
+    with pytest.raises(KeyError, match="Aucun fichier"):
+        arc.fichier("jaszczak_1")
+
+
+def test_une_page_qui_ne_se_relirait_pas_n_est_jamais_ecrite(arc, tmp_path):
+    """`model_copy` ne vérifie rien : l'archive relit la page avant de l'écrire."""
+    from medphystools.archive import PageRefusee
+
+    source = tmp_path / "montage.png"
+    source.write_bytes(b"photo")
+    piece = arc.joindre_fichier(ID_PAGE, source).model_copy(
+        update={"identifiant": "deux mots"}
+    )
+    page = arc.lire_page(ID_PAGE)
+    invalide = page.model_copy(update={"pieces_jointes": (piece,)})
+    with pytest.raises(PageRefusee, match="invalide"):
+        arc.modifier_page(invalide)
+    assert arc.lire_page(ID_PAGE) == page

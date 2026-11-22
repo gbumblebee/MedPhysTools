@@ -27,9 +27,12 @@ _DECIMALES_ANNOTATION = 6
 def modifier_champs(page: Page, **champs: Any) -> Page:  # noqa: ANN401
     """Renvoie une copie de la page avec ces champs, après avoir vérifié toutes ses règles.
 
-    Lève `pydantic.ValidationError` si le résultat n'est pas une page valide.
+    Lève `pydantic.ValidationError` si le résultat n'est pas une page valide. Tout est
+    relu depuis le JSON : un élément déjà construit, comme une pièce jointe modifiée par
+    `model_copy`, est vérifié lui aussi.
     """
-    return Page.model_validate(page.model_dump() | champs)
+    construite = Page.model_validate(page.model_dump() | champs)
+    return Page.model_validate_json(construite.model_dump_json())
 
 
 def nouvel_id_onglet(onglets: Iterable[Onglet]) -> str:
