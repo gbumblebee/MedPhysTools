@@ -440,6 +440,28 @@ def test_un_graphe_3d(page, cadre, toile):
     assert toile.message.text() == ""
 
 
+@pytest.mark.parametrize("surface", [False, True])
+def test_un_graphe_3d_sans_barres_se_trace(page, cadre, toile, surface):
+    # errorbar en 3D, sans aucune barre, lève une IndexError dans matplotlib 3.11.
+    toile.tracer(
+        preparer_graphe(
+            page,
+            {"releves": cadre},
+            reglages(
+                mode="3d",
+                y=("activite",),
+                z="temperature",
+                barres=False,
+                surface=surface,
+            ),
+        )
+    )
+    toile.canevas.draw()
+    assert toile.axes.name == "3d"
+    assert len(toile.axes.lines) == 1
+    assert toile.message.text() == ""
+
+
 def test_un_graphe_3d_log_annonce_le_logarithme(page, cadre, toile):
     toile.tracer(
         preparer_graphe(

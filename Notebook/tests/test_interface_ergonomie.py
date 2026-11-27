@@ -2,6 +2,7 @@
 
 import math
 import os
+import plistlib
 import subprocess
 import sys
 from datetime import date, datetime, timedelta, timezone
@@ -669,3 +670,69 @@ def test_le_lanceur_vise_le_bon_module_sans_fenetre_de_commande():
     )
     # Sous Wine au moins, ce chemin perdait sa fin : le journal n'était pas créé.
     assert "ExpandEnvironmentStrings" not in texte + raccourci.read_text("ascii")
+
+
+def test_l_icone_mac_a_les_grandes_tailles(qapp):
+    with Image.open(application.DOSSIER_RESSOURCES / "logo.icns") as icone:
+        assert {(16, 16, 2), (128, 128, 1), (512, 512, 1), (512, 512, 2)} <= set(
+            icone.info["sizes"]
+        )
+
+
+@pytest.mark.parametrize(
+    "nom", ["linux/installer_lanceur.sh", "mac/installer_application.command"]
+)
+def test_un_lanceur_unix_est_executable_avec_des_fins_lf(nom):
+    """Un `#!/bin/sh` suivi d'un CR ne se lance pas. `.gitattributes` protège ces fins."""
+    chemin = RACINE / "lanceurs" / nom
+    assert b"\r" not in chemin.read_bytes()
+    assert os.access(chemin, os.X_OK)
+    suivi = subprocess.run(
+        ["git", "ls-files", "-s", str(chemin)],
+        cwd=RACINE,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert suivi.stdout.startswith("100755"), "bit d'exécution perdu dans git"
+    attributs = (RACINE / ".gitattributes").read_text(encoding="utf-8")
+    assert f"*{chemin.suffix} text eol=lf" in attributs
+
+
+def test_le_lanceur_linux_vise_le_python_et_le_logo_du_dossier(tmp_path):
+    subprocess.run(
+        ["sh", str(RACINE / "lanceurs" / "linux" / "installer_lanceur.sh")],
+        env=os.environ | {"XDG_DATA_HOME": str(tmp_path)},
+        capture_output=True,
+        check=True,
+    )
+    entree = (tmp_path / "applications" / "medphysnotebook.desktop").read_text("utf-8")
+    lignes = dict(ligne.split("=", 1) for ligne in entree.splitlines() if "=" in ligne)
+    assert Path(lignes["Icon"]) == application.LOGO.resolve()
+    assert (
+        Path(lignes["Exec"].strip('"'))
+        == RACINE.resolve() / ".venv/bin/medphysnotebook"
+    )
+    assert lignes["StartupWMClass"] == "medphysnotebook"
+
+
+def test_l_application_mac_a_son_logo_et_lance_le_python_du_dossier(tmp_path):
+    subprocess.run(
+        ["sh", str(RACINE / "lanceurs" / "mac" / "installer_application.command")],
+        env=os.environ | {"MEDPHYSNOTEBOOK_APPLICATIONS": str(tmp_path)},
+        capture_output=True,
+        check=True,
+    )
+    contenu = tmp_path / "MedPhysNotebook.app" / "Contents"
+    with open(contenu / "Info.plist", "rb") as fichier:
+        infos = plistlib.load(fichier)
+    assert infos["CFBundleIconFile"] == "logo.icns"
+    assert (contenu / "Resources" / "logo.icns").read_bytes() == (
+        application.DOSSIER_RESSOURCES / "logo.icns"
+    ).read_bytes()
+    programme = contenu / "MacOS" / infos["CFBundleExecutable"]
+    assert os.access(programme, os.X_OK)
+    texte = programme.read_text("utf-8")
+    assert f'racine="{RACINE.resolve()}"' in texte
+    assert f"-m {application.__spec__.name} >" in texte
+    subprocess.run(["sh", "-n", str(programme)], check=True)

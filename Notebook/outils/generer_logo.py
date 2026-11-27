@@ -1,6 +1,7 @@
 """Refait les logos à partir de `logo.svg` : uv run python outils/generer_logo.py.
 
-L'application lit `logo.png`, et le raccourci Windows `logo.ico`. Pour changer de logo,
+L'application lit `logo.png`, le raccourci Windows `logo.ico` et l'application Mac
+`logo.icns`. Pour changer de logo,
 remplacer `logo.svg` puis lancer ce script. Pillow vient avec matplotlib.
 """
 
@@ -42,6 +43,8 @@ def main() -> None:
         raise SystemExit("logo.svg est illisible.")
     rendre(moteur, 512).save(DOSSIER / "logo.png")
     rendre(moteur, 256).save(DOSSIER / "logo.ico", sizes=[(t, t) for t in TAILLES_ICO])
+    # Pillow tire du 1024 px toutes les tailles d'une icône Mac, de 16 à 1024 px.
+    rendre(moteur, 1024).save(DOSSIER / "logo.icns")
 
 
 if __name__ == "__main__":

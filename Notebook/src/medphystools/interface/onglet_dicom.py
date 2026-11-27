@@ -3,6 +3,10 @@
 Par défaut, les fichiers sont conservés tels quels : un CQ garde le nom de son fantôme. Si
 leurs balises ressemblent à celles d'un patient, l'import demande s'il faut pseudonymiser.
 
+Les ROI, profils et annotations tracés dans le visualiseur, ici ou dans sa grande fenêtre,
+sont gardés dans l'onglet (`OngletDicom.mesures`), par repère : ils se retrouvent à la
+réouverture de la page.
+
 Les modules de lecture DICOM ne se chargent qu'à l'ouverture de cet onglet : ils sont lourds et
 la plupart des pages n'en ont pas besoin. Lire ou importer se fait dans des fils de travail,
 pour que l'interface reste utilisable pendant une grosse série.
@@ -18,7 +22,7 @@ import weakref
 from collections.abc import Callable, Sequence
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 from PySide6.QtCore import QObject, QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import (
@@ -64,17 +68,25 @@ from medphystools.interface.theme import ALERTE
 from medphystools.page import (
     Copie,
     Fichier,
+    MesuresDicom,
     Onglet,
-    OngletDonnees,
+    OngletDicom,
     Page,
     ReferenceDicom,
 )
 
 if TYPE_CHECKING:
     import pandas as pd
+    from pydicom.dataset import Dataset
 
     from medphystools.dicom import ExamenFichiers
-    from medphystools.outils_image import ROI, Profil, StatistiquesROI
+    from medphystools.interface.mesures_visualiseur import Enregistreur
+    from medphystools.outils_image import (
+        ROI,
+        AnnotationImage,
+        Profil,
+        StatistiquesROI,
+    )
 
 _COLONNES = (
     "Identifiant",
@@ -136,6 +148,54 @@ _ERREURS_LECTURE = (
 )
 
 
+class HoteMesures(Protocol):
+    """Qui garde les mesures du visualiseur : l'onglet DICOM, ou une page en lecture."""
+
+    def mesures_de(self, fichier: Fichier) -> MesuresDicom | None: ...
+
+    def garder_mesures(
+        self,
+        fichier: Fichier,
+        rois: Sequence["ROI"],
+        profils: Sequence["Profil"],
+        annotations: Sequence["AnnotationImage"],
+    ) -> None: ...
+
+
+def cle_mesures(fichier: Fichier) -> str | None:
+    """Sous quelle clé une série range ses mesures : son repère, ou à défaut son objet.
+
+    L'objet du magasin ne change pas quand la série est renommée.
+    """
+    if fichier.dicom is None:
+        return None
+    if fichier.dicom.frame_of_reference_uid:
+        return fichier.dicom.frame_of_reference_uid
+    if isinstance(fichier.stockage, Copie):
+        return f"objet:{fichier.stockage.empreinte}"
+    return None
+
+
+class MesuresEnLecture:
+    """Les mesures gardées dans une page, montrées sans pouvoir être changées."""
+
+    def __init__(self, page: Page) -> None:
+        self.page = page
+
+    def mesures_de(self, fichier: Fichier) -> MesuresDicom | None:
+        cadre = fichier.dicom.frame_of_reference_uid if fichier.dicom else None
+        for onglet in self.page.onglets:
+            for mesures in getattr(onglet, "mesures", ()):
+                if (cadre and mesures.cadre_reference == cadre) or (
+                    not cadre and mesures.serie == fichier.nom
+                ):
+                    return mesures
+        return None
+
+    def garder_mesures(self, *_arguments: object) -> None:
+        return
+
+
 class _Signaux(QObject):
     """Résultats renvoyés par les fils de travail vers l'interface."""
 
@@ -173,11 +233,14 @@ class PanneauSerie(QWidget):
     - un panneau caché libère sa série après un court délai.
     """
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(
+        self, parent: QWidget | None = None, hote: HoteMesures | None = None
+    ) -> None:
         super().__init__(parent)
         from medphystools.interface.visualiseur import VisualiseurVolume  # noqa: PLC0415
 
         assurer_ramasse_miettes_principal()
+        self.hote = hote
         self._generation = 0
         self.en_cours = False
         self._demande: tuple[Archive, Fichier, tuple[Fichier, ...], object] | None = (
@@ -197,6 +260,8 @@ class PanneauSerie(QWidget):
         self.etat.setWordWrap(True)
         self.etat.setTextFormat(Qt.TextFormat.PlainText)
         self.visualiseur = VisualiseurVolume()
+        self.visualiseur.entetes_images = self._entetes_images
+        self.visualiseur.mesures_changees.connect(self._mesures_changees)
         disposition = QVBoxLayout(self)
         disposition.setContentsMargins(0, 0, 0, 0)
         disposition.addWidget(self.etat)
@@ -339,8 +404,43 @@ class PanneauSerie(QWidget):
             forcer=self.visualiseur.case_forcer.isChecked(),
             nom_superposition=contenu.nom_superposition,
         )
+        self._reprendre_mesures_gardees()
         if not self.isVisible():
             self._minuteur.start(DELAI_LIBERATION_MS)
+
+    # --- Mesures gardées ----------------------------------------------------------------
+
+    def _reprendre_mesures_gardees(self) -> None:
+        """La série lue montre les mesures que son hôte garde pour son repère."""
+        if self.hote is None or self._demande is None:
+            return
+        from medphystools.outils_image import lire_mesures_dicom  # noqa: PLC0415
+
+        gardees = self.hote.mesures_de(self._demande[1])
+        self.visualiseur.definir_mesures(
+            *(lire_mesures_dicom(gardees) if gardees is not None else ([], [], []))
+        )
+
+    def _mesures_changees(self) -> None:
+        visualiseur = self.visualiseur
+        if self.hote is None or self._demande is None or visualiseur.volume is None:
+            return
+        self.hote.garder_mesures(
+            self._demande[1],
+            visualiseur.rois,
+            visualiseur.profils,
+            visualiseur.annotations,
+        )
+
+    def _entetes_images(self) -> list["Dataset"]:
+        """Les en-têtes des images de la série affichée, pour un RTSTRUCT."""
+        from medphystools.dicom import lire_entetes_des_images  # noqa: PLC0415
+
+        if self._demande is None:
+            return []
+        archive, fichier = self._demande[:2]
+        chemin = archive.emplacement_fichier(fichier)
+        return lire_entetes_des_images(chemin) if chemin is not None else []
 
     def _charge_echec(self, generation: int, message: str) -> None:
         if generation != self._generation:
@@ -364,6 +464,8 @@ class EditeurDicom(EditeurOnglet):
         self.liens: list[LienFichier] = []
         self._possedees: list[str] = []
         self._conservees: list[str] = []
+        # Les mesures du visualiseur, par repère (voir `cle_mesures`).
+        self._mesures: dict[str, MesuresDicom] = {}
         self._remplissage = False
         self._generation_import = 0
         self.import_en_cours = False
@@ -424,7 +526,7 @@ class EditeurDicom(EditeurOnglet):
         # De quoi voir au moins trois séries : image, dose et structures.
         self.table.setMinimumHeight(130)
 
-        self.panneau = PanneauSerie()
+        self.panneau = PanneauSerie(hote=self)
         self.panneau.visualiseur.mesures.definir_enregistreur(self)
         self.choix_superposition = QComboBox()
         self.choix_superposition.setToolTip(
@@ -474,6 +576,7 @@ class EditeurDicom(EditeurOnglet):
                 self._possedees.append(grandeur.nom)
             else:
                 self._conservees.append(reference)
+        self._lire_mesures(getattr(self.onglet, "mesures", ()))
         self._remplir()
         self._remplir_superpositions()
         self._verifier_en_arriere_plan([lien.fichier for lien in self.liens])
@@ -526,7 +629,10 @@ class EditeurDicom(EditeurOnglet):
     def valeur(self) -> Onglet:
         noms = tuple(lien.grandeur().nom for lien in self.liens)
         return self.onglet.model_copy(
-            update={"grandeurs": noms + tuple(self._conservees)}
+            update={
+                "grandeurs": noms + tuple(self._conservees),
+                "mesures": self._mesures_a_garder(),
+            }
         )
 
     def enregistre(self, page: Page) -> None:
@@ -535,6 +641,64 @@ class EditeurDicom(EditeurOnglet):
         self._possedees = [lien.grandeur().nom for lien in self.liens]
         for lien in self.liens:
             lien.fichier = lien.grandeur()
+
+    # --- Mesures du visualiseur gardées dans l'onglet -------------------------------------
+
+    def _lire_mesures(self, mesures: Sequence[MesuresDicom]) -> None:
+        for gardees in mesures:
+            if gardees.cadre_reference is not None:
+                self._mesures[gardees.cadre_reference] = gardees
+                continue
+            lien = next((x for x in self.liens if x.fichier.nom == gardees.serie), None)
+            cle = cle_mesures(lien.fichier) if lien is not None else None
+            if cle is not None:
+                self._mesures[cle] = gardees
+
+    def _mesures_a_garder(self) -> tuple[MesuresDicom, ...]:
+        """Les mesures des séries encore dans l'onglet, sous le nom actuel de leur série."""
+        resultat = []
+        for cle, gardees in self._mesures.items():
+            lien = next((x for x in self.liens if cle_mesures(x.fichier) == cle), None)
+            if gardees.vide or lien is None:
+                continue
+            if gardees.serie is not None:
+                gardees = gardees.model_copy(update={"serie": lien.grandeur().nom})
+            resultat.append(gardees)
+        return tuple(resultat)
+
+    def mesures_de(self, fichier: Fichier) -> MesuresDicom | None:
+        cle = cle_mesures(fichier)
+        return self._mesures.get(cle) if cle is not None else None
+
+    def garder_mesures(
+        self,
+        fichier: Fichier,
+        rois: Sequence["ROI"],
+        profils: Sequence["Profil"],
+        annotations: Sequence["AnnotationImage"],
+    ) -> None:
+        """Le visualiseur a changé ses mesures : l'onglet les garde, la page est modifiée."""
+        from medphystools.outils_image import mesures_dicom  # noqa: PLC0415
+
+        cle = cle_mesures(fichier)
+        if cle is None:
+            return
+        try:
+            nouvelles = mesures_dicom(
+                rois,
+                profils,
+                annotations,
+                cadre_reference=fichier.dicom.frame_of_reference_uid,
+                serie=fichier.nom,
+            )
+        except ValueError as erreur:
+            self._signaler(f"Mesures du visualiseur non gardées : {erreur}")
+            return
+        anciennes = self._mesures.get(cle)
+        if anciennes == nouvelles or (anciennes is None and nouvelles.vide):
+            return
+        self._mesures[cle] = nouvelles
+        self.modifie.emit()
 
     # --- Table ----------------------------------------------------------------------------
 
@@ -999,7 +1163,15 @@ class EditeurDicom(EditeurOnglet):
             return
         rang = self.table.currentRow()
         choisi = self.liens[rang].fichier if 0 <= rang < len(self.liens) else None
-        dialogue = DialogueSeries(self.archive, self.page, self, fichiers, choisi)
+        dialogue = DialogueSeries(
+            self.archive,
+            self.page,
+            self,
+            fichiers,
+            choisi,
+            hote=self,
+            enregistreur=self,
+        )
         dialogue.exec()
         dialogue.deleteLater()
         # Le dialogue a pris la place en mémoire : la série de l'onglet se relit.
@@ -1036,7 +1208,12 @@ class EditeurDicom(EditeurOnglet):
 
 
 class DialogueSeries(QDialog):
-    """Regarde des séries DICOM dans une grande fenêtre, sans rien pouvoir y changer."""
+    """Regarde des séries DICOM dans une grande fenêtre.
+
+    Ouverte depuis l'onglet DICOM, ses mesures sont celles de l'onglet, et y restent. Sans
+    hôte, comme depuis la fiche d'une page, elle montre les mesures gardées dans la page,
+    et rien de ce qu'on y trace n'est enregistré.
+    """
 
     def __init__(
         self,
@@ -1045,6 +1222,8 @@ class DialogueSeries(QDialog):
         parent: QWidget | None = None,
         fichiers: Sequence[Fichier] | None = None,
         choisi: Fichier | None = None,
+        hote: HoteMesures | None = None,
+        enregistreur: "Enregistreur | None" = None,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(f"Séries DICOM — {page.titre}")
@@ -1065,7 +1244,10 @@ class DialogueSeries(QDialog):
         for fichier in self.fichiers:
             self.liste.addItem(f"{fichier.nom} : {fichier.dicom.resume}")
         self.liste.currentRowChanged.connect(self._choisie)
-        self.panneau = PanneauSerie()
+        self.panneau = PanneauSerie(
+            hote=hote if hote is not None else MesuresEnLecture(page)
+        )
+        self.panneau.visualiseur.mesures.definir_enregistreur(enregistreur)
         separation = QSplitter(Qt.Orientation.Horizontal)
         separation.addWidget(self.liste)
         separation.addWidget(self.panneau)
@@ -1092,4 +1274,4 @@ class DialogueSeries(QDialog):
             self.panneau.montrer(self.archive, self.fichiers[rang], self.fichiers)
 
 
-declarer_onglet("dicom", "DICOM", OngletDonnees, EditeurDicom)
+declarer_onglet("dicom", "DICOM", OngletDicom, EditeurDicom)

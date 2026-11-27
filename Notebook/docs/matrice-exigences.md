@@ -86,6 +86,10 @@ Un test vérifie que chaque test cité ici existe (`tests/test_scenario.py`). Le
 | ROI enregistrées en tableau, définition comprise | `tests/test_interface_dicom_mesures.py::test_les_roi_s_enregistrent_avec_leur_definition` | Vérifié sur données synthétiques |
 | Capture SVG aux éléments modifiables | `tests/test_outils_image.py::test_une_capture_svg_garde_ses_elements_modifiables` | Vérifié sur données synthétiques |
 | Capture SVG jointe et affichée dans les notes | `tests/test_interface_dicom_mesures.py::test_une_capture_svg_rejoint_les_notes_et_se_lit_par_qt` | Vérifié sur données synthétiques |
+| Mesures du visualiseur retrouvées à la réouverture de la page | `tests/test_interface_dicom_mesures.py::test_les_mesures_se_retrouvent_a_la_reouverture_de_la_page` | Vérifié sur données synthétiques |
+| Mesures de la grande fenêtre gardées dans l'onglet | `tests/test_interface_dicom_mesures.py::test_les_mesures_de_la_grande_fenetre_restent_dans_l_onglet` | Vérifié sur données synthétiques |
+| ROI en RTSTRUCT : mêmes voxels à la relecture | `tests/test_rtstruct.py::test_le_rtstruct_se_relit_avec_le_patient_et_les_images` | Vérifié sur données synthétiques, pas encore dans un TPS |
+| Annotation reprise à la souris, clic droit « Aller sur la coupe » | `tests/test_interface_visualiseur_outils.py::test_une_fleche_se_reprend_par_sa_pointe_puis_en_entier` | Vérifié sur données synthétiques |
 | Visualiseur depuis Python : état lu par le script | `tests/test_visualisation.py::test_visualiser_sans_attendre_rend_un_objet_qui_lit_l_etat` | Vérifié sur données synthétiques |
 | Visualiseur depuis Jupyter : boucle Qt branchée seule | `tests/test_visualisation.py::test_jupyter_branche_la_boucle_qt_tout_seul` | Vérifié sur données synthétiques |
 | `import medphystools` ne charge pas le visualiseur | `tests/test_visualisation.py::test_importer_medphystools_ne_charge_ni_qt_ni_le_visualiseur` | Vérifié sur données synthétiques |

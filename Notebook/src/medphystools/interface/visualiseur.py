@@ -16,6 +16,7 @@ from functools import partial
 from pathlib import Path
 
 import numpy as np
+from pydicom.dataset import Dataset
 from PySide6.QtCore import QObject, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import (
     QColor,
@@ -66,6 +67,7 @@ from medphystools.outils_image import (
     PALETTES,
     ROI,
     AnnotationImage,
+    DefinitionProfil,
     Profil,
     StatistiquesROI,
     Superposition,
@@ -82,6 +84,7 @@ from medphystools.outils_image import (
     statistiques,
     voxel_du_point,
 )
+from medphystools.rtstruct import ecrire_rtstruct
 from medphystools.volumes import (
     ETIQUETTES_PLAN,
     PLANS,
@@ -121,6 +124,10 @@ _POINTS_3D_MAX = 20_000
 _TAILLE_3D = 96
 _MAX_DOSES_GARDEES = 24
 _DEPLACEMENT_MIN_PIXELS = 3.0
+# À cette distance d'une flèche ou d'un texte, en pixels d'écran, la souris le prend.
+_RAYON_PRISE = 8.0
+# Les outils avec lesquels on peut reprendre une annotation pour la déplacer.
+_OUTILS_QUI_PRENNENT = ("naviguer", "fleche", "texte")
 
 # Les outils de la souris : (clé, libellé, aide).
 OUTILS: tuple[tuple[str, str, str], ...] = (
@@ -189,6 +196,22 @@ def image_dose(
     return image_rgba(couleurs_superposees(valeurs, palette, bas, haut, opacite))
 
 
+def _distance(a: QPointF, b: QPointF) -> float:
+    return math.hypot(a.x() - b.x(), a.y() - b.y())
+
+
+def _distance_au_segment(point: QPointF, debut: QPointF, fin: QPointF) -> float:
+    longueur_carree = (fin.x() - debut.x()) ** 2 + (fin.y() - debut.y()) ** 2
+    if longueur_carree == 0.0:
+        return _distance(point, debut)
+    t = (
+        (point.x() - debut.x()) * (fin.x() - debut.x())
+        + (point.y() - debut.y()) * (fin.y() - debut.y())
+    ) / longueur_carree
+    t = min(max(t, 0.0), 1.0)
+    return _distance(point, debut + (fin - debut) * t)
+
+
 def _qcouleur(couleur: Sequence[int], alpha: int = 255) -> QColor:
     resultat = QColor(*couleur[:3])
     resultat.setAlpha(alpha)
@@ -200,7 +223,8 @@ class VueCoupe(QWidget):
 
     Avec un autre outil que « naviguer », le clic gauche trace une forme : elle est rendue en
     pixels de la coupe (ligne, colonne) par `forme_tracee`, et le visualiseur en fait une
-    ROI, un profil ou une annotation.
+    ROI, un profil ou une annotation. Avec « naviguer », « flèche » ou « texte », une
+    annotation déjà posée se prend à la souris : sa pointe, sa queue, ou toute entière.
     """
 
     defilement = Signal(int)
@@ -209,6 +233,7 @@ class VueCoupe(QWidget):
     fenetre_tiree = Signal(float, float)
     agrandissement = Signal()
     forme_tracee = Signal(str, object)
+    annotation_deplacee = Signal(int)
 
     def __init__(self, plan: str, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -233,6 +258,8 @@ class VueCoupe(QWidget):
         self._dernier_droit: QPointF | None = None
         self._trace: list[tuple[float, float]] = []
         self._ecran_depart: QPointF | None = None
+        # L'annotation prise : (rang, partie, pixel de départ, points de départ en mm).
+        self._prise: tuple[int, str, np.ndarray, np.ndarray] | None = None
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         self.setMinimumSize(120, 120)
@@ -254,6 +281,7 @@ class VueCoupe(QWidget):
         self._doses.clear()
         self._traces.clear()
         self._trace = []
+        self._prise = None
         self.rafraichir()
 
     def definir_superposition(self, superposition: Superposition | None) -> None:
@@ -561,9 +589,102 @@ class VueCoupe(QWidget):
         self._dessiner_reperes(peintre, zone)
         self._dessiner_avertissement(peintre, zone)
 
+    # --- Reprise des annotations --------------------------------------------------------
+
+    def _ecrans_de(self, annotation: AnnotationImage) -> list[QPointF]:
+        return [
+            self.ecran_du_pixel(*pixel_du_point(self.volume, self.plan, p)[1:])
+            for p in annotation.points_mm
+        ]
+
+    def _rectangle_texte(self, ancre: QPointF, texte: str) -> QRectF:
+        """Là où `_texte_lisible` écrit un texte, à partir de son ancre."""
+        return QRectF(self.fontMetrics().boundingRect(texte)).translated(
+            ancre + QPointF(4, -4)
+        )
+
+    def annotation_sous(self, point: QPointF) -> tuple[int, str] | None:
+        """L'annotation de cette coupe sous la souris, et la partie prise : `pointe`,
+        `queue` ou `tout`. La plus récente passe devant."""
+        if self.volume is None:
+            return None
+        for rang in reversed(range(len(self.annotations))):
+            annotation = self.annotations[rang]
+            if annotation.plan != self.plan or annotation.indice != self.indice:
+                continue
+            ecrans = self._ecrans_de(annotation)
+            if annotation.forme == "fleche" and len(ecrans) >= 2:
+                if _distance(point, ecrans[-1]) <= _RAYON_PRISE:
+                    return rang, "pointe"
+                if _distance(point, ecrans[0]) <= _RAYON_PRISE:
+                    return rang, "queue"
+                if (
+                    _distance_au_segment(point, ecrans[0], ecrans[-1])
+                    <= _RAYON_PRISE / 2
+                ):
+                    return rang, "tout"
+            if annotation.texte and (
+                _distance(point, ecrans[0]) <= _RAYON_PRISE
+                or self._rectangle_texte(ecrans[0], annotation.texte)
+                .adjusted(-3, -3, 3, 3)
+                .contains(point)
+            ):
+                return rang, "tout"
+        return None
+
+    def _prendre(self, point: QPointF) -> bool:
+        if self.outil not in _OUTILS_QUI_PRENNENT:
+            return False
+        sous = self.annotation_sous(point)
+        if sous is None:
+            return False
+        rang, partie = sous
+        self._prise = (
+            rang,
+            partie,
+            np.array(self.position_pixel(point)),
+            np.array(self.annotations[rang].points_mm, dtype=float),
+        )
+        self.setCursor(Qt.CursorShape.ClosedHandCursor)
+        return True
+
+    def _deplacer_prise(self, point: QPointF) -> None:
+        rang, partie, depart, origine = self._prise
+        ecart = np.array(self.position_pixel(point)) - depart
+        pixels = np.array([pixel_du_point(self.volume, self.plan, p) for p in origine])
+        bougent = {
+            "tout": range(len(pixels)),
+            "queue": [0],
+            "pointe": [len(pixels) - 1],
+        }[partie]
+        for k in bougent:
+            pixels[k, 1:] += ecart
+        self.annotations[rang].points_mm = np.array(
+            [
+                point_du_pixel(self.volume, self.plan, self.indice, li, co)
+                for _i, li, co in pixels
+            ]
+        )
+        self.update()
+
+    def _lacher_prise(self, annuler: bool = False) -> None:
+        rang, _partie, _depart, origine = self._prise
+        self._prise = None
+        self.unsetCursor()
+        if rang >= len(self.annotations):
+            return
+        annotation = self.annotations[rang]
+        if annuler:
+            annotation.points_mm = origine
+            self.update()
+        elif not np.allclose(annotation.points_mm, origine):
+            self.annotation_deplacee.emit(rang)
+
     # --- Souris ---------------------------------------------------------------------------
 
     def annuler_trace(self) -> None:
+        if self._prise is not None:
+            self._lacher_prise(annuler=True)
         self._trace = []
         self._ecran_depart = None
         self.update()
@@ -579,6 +700,8 @@ class VueCoupe(QWidget):
             self._dernier_droit = evenement.position()
             return
         if evenement.button() != Qt.MouseButton.LeftButton or self.volume is None:
+            return
+        if not self._trace and self._prendre(evenement.position()):
             return
         if self.outil == "naviguer":
             voxel = self._voxel_sous(evenement.position())
@@ -606,6 +729,17 @@ class VueCoupe(QWidget):
             self._dernier_droit = position
             self.fenetre_tiree.emit(ecart.x(), ecart.y())
             return
+        if self._prise is not None:
+            self._deplacer_prise(position)
+            return
+        if (
+            not boutons
+            and self.outil in _OUTILS_QUI_PRENNENT
+            and self.annotation_sous(position) is not None
+        ):
+            self.setCursor(Qt.CursorShape.OpenHandCursor)
+        else:
+            self.unsetCursor()
         voxel = self._voxel_sous(position)
         if self.outil == "naviguer":
             if boutons & Qt.MouseButton.LeftButton and voxel is not None:
@@ -621,6 +755,9 @@ class VueCoupe(QWidget):
 
     def mouseReleaseEvent(self, evenement: QMouseEvent) -> None:  # noqa: N802
         self._dernier_droit = None
+        if evenement.button() == Qt.MouseButton.LeftButton and self._prise is not None:
+            self._lacher_prise()
+            return
         if (
             evenement.button() != Qt.MouseButton.LeftButton
             or self._ecran_depart is None
@@ -646,6 +783,9 @@ class VueCoupe(QWidget):
             self.agrandissement.emit()
 
     def keyPressEvent(self, evenement: QKeyEvent) -> None:  # noqa: N802
+        if evenement.key() == Qt.Key.Key_Escape and self._prise is not None:
+            self._lacher_prise(annuler=True)
+            return
         if evenement.key() == Qt.Key.Key_Escape and self._trace:
             self.annuler_trace()
             return
@@ -916,6 +1056,12 @@ class VisualiseurVolume(QWidget):
         # Pour les tests : les questions à l'utilisateur passent par ces fonctions.
         self.demander_texte: Callable[[str], str | None] = self._demander_texte
         self.choisir_fichier_svg: Callable[[], str] = self._choisir_fichier_svg
+        self.choisir_fichier_rtstruct: Callable[[], str] = (
+            self._choisir_fichier_rtstruct
+        )
+        # Les en-têtes des images affichées, que l'hôte sait relire : un RTSTRUCT y reprend
+        # le patient, l'étude et les images de chaque contour.
+        self.entetes_images: Callable[[], Sequence[Dataset]] = lambda: ()
 
         self.vues = {plan: VueCoupe(plan) for plan in PLANS}
         self.vue_3d = Vue3D()
@@ -934,6 +1080,7 @@ class VisualiseurVolume(QWidget):
             vue.fenetre_tiree.connect(self._fenetre_tiree)
             vue.agrandissement.connect(partial(self._agrandir, plan))
             vue.forme_tracee.connect(partial(self._forme_tracee, plan))
+            vue.annotation_deplacee.connect(self._annotation_deplacee)
             self.panneaux[plan].curseur.valueChanged.connect(
                 partial(self._curseur_bouge, plan)
             )
@@ -1094,6 +1241,8 @@ class VisualiseurVolume(QWidget):
         self.mesures.retrait_demande.connect(self._retrait_demande)
         self.mesures.renommage.connect(self._renommage)
         self.mesures.capture_demandee.connect(self.demander_capture)
+        self.mesures.rtstruct_demande.connect(self.demander_rtstruct)
+        self.mesures.aller_demande.connect(self.aller_a_la_mesure)
         self.onglets_droite = QTabWidget()
         self.onglets_droite.addTab(self.table_balises, "Balises principales")
         self.onglets_droite.addTab(self.mesures, "Mesures")
@@ -1648,6 +1797,62 @@ class VisualiseurVolume(QWidget):
             self._actualiser_annotations()
         self.mesures_changees.emit()
 
+    def definir_mesures(
+        self,
+        rois: Sequence[ROI],
+        profils: Sequence[Profil | DefinitionProfil],
+        annotations: Sequence[AnnotationImage],
+    ) -> None:
+        """Remplace les mesures, par exemple par celles qu'une page a gardées.
+
+        Les profils se relisent sur l'image affichée. Rien n'est signalé à l'hôte : ce
+        sont déjà les siennes.
+        """
+        self.rois = list(rois)
+        self.annotations = list(annotations)
+        self.profils = []
+        for un in profils:
+            with contextlib.suppress(ValueError):
+                self.profils.append(
+                    profil(self.volume, un.depart_mm, un.arrivee_mm, self.t, nom=un.nom)
+                )
+        for nature, liste in (("roi", self.rois), ("profil", self.profils)):
+            numeros = [
+                int(m.nom.removeprefix(f"{nature}_"))
+                for m in liste
+                if m.nom.removeprefix(f"{nature}_").isdigit()
+            ]
+            self._compteurs[nature] = max(numeros, default=0)
+        self._cadre_mesures = self.volume.cadre_reference if self.volume else None
+        self._actualiser_rois()
+        self._actualiser_profils()
+        self._actualiser_annotations()
+
+    def _annotation_deplacee(self, _rang: int) -> None:
+        self._actualiser_annotations()
+        self.mesures_changees.emit()
+
+    def aller_a_la_mesure(self, nature: str, rang: int) -> None:
+        """Montre une ROI, un profil ou une annotation : la croix va sur sa coupe."""
+        if self.volume is None:
+            return
+        if nature == "annotation" and 0 <= rang < len(self.annotations):
+            annotation = self.annotations[rang]
+            self.plan_actif = annotation.plan
+            self.aller_au_point(np.mean(annotation.points_mm, axis=0))
+            self.aller_a_la_coupe(annotation.plan, annotation.indice)
+        elif nature == "profil" and 0 <= rang < len(self.profils):
+            un = self.profils[rang]
+            self.aller_au_point((un.depart_mm + un.arrivee_mm) / 2)
+        elif nature == "roi" and 0 <= rang < len(self.rois):
+            roi = self.rois[rang]
+            voxels = np.argwhere(self._masque(roi))
+            if len(voxels):
+                self.aller_au_voxel(voxels.mean(axis=0))
+            if roi.est_2d:
+                self.plan_actif = roi.plan
+                self.aller_a_la_coupe(roi.plan, roi.indice)
+
     def _noter_cadre(self) -> None:
         self._cadre_mesures = self.volume.cadre_reference
 
@@ -1781,6 +1986,40 @@ class VisualiseurVolume(QWidget):
             self, "Capture de la coupe", "capture.svg", "SVG (*.svg)"
         )
         return chemin
+
+    def _choisir_fichier_rtstruct(self) -> str:
+        chemin, _filtre = QFileDialog.getSaveFileName(
+            self, "ROI en RTSTRUCT", "rtstruct.dcm", "DICOM (*.dcm)"
+        )
+        return chemin
+
+    def exporter_rtstruct(self, chemin: str | Path) -> Path:
+        """Écrit les ROI dans un RTSTRUCT, sur l'image affichée."""
+        return ecrire_rtstruct(
+            chemin, self.rois, self.volume, self.t, self.entetes_images()
+        )
+
+    def demander_rtstruct(self) -> None:
+        """Les ROI dans un fichier RTSTRUCT, à relire dans un TPS ou un autre logiciel."""
+        if self.volume is None or not self.rois:
+            self.mesures.message.setText(
+                "Aucune ROI à exporter : tracez-en une d'abord."
+            )
+            return
+        chemin = self.choisir_fichier_rtstruct()
+        if not chemin:
+            return
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            self.exporter_rtstruct(chemin)
+        except (ValueError, OSError) as erreur:
+            self.mesures.message.setText(str(erreur))
+            return
+        finally:
+            QApplication.restoreOverrideCursor()
+        self.mesures.message.setText(
+            f"{len(self.rois)} ROI écrite(s) en RTSTRUCT dans {Path(chemin).name}."
+        )
 
     def demander_capture(self) -> None:
         """La coupe active en SVG : dans la page si l'hôte le permet, sinon dans un fichier."""

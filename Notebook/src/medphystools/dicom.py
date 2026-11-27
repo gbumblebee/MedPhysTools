@@ -581,6 +581,22 @@ def lire_entete_de_serie(chemin: Path) -> Dataset | None:
         raise ErreurDicom(f"Série illisible : {erreur}") from erreur
 
 
+def lire_entetes_des_images(chemin: Path) -> list[Dataset]:
+    """Relit les balises de tous les fichiers d'une série, sans leurs pixels."""
+    try:
+        with zipfile.ZipFile(chemin_long(chemin)) as archive_zip:
+            return [
+                pydicom.dcmread(
+                    io.BytesIO(archive_zip.read(nom)), stop_before_pixels=True
+                )
+                for nom in sorted(archive_zip.namelist())
+            ]
+    except FileNotFoundError as erreur:
+        raise FichierManquant("La série est introuvable dans le magasin.") from erreur
+    except (zipfile.BadZipFile, InvalidDicomError, EOFError) as erreur:
+        raise ErreurDicom(f"Série illisible : {erreur}") from erreur
+
+
 def lire_jeux(chemin: Path) -> list[Dataset]:
     """Relit toute une série du magasin d'un coup : à réserver aux petites séries."""
     return list(lire_serie(chemin))

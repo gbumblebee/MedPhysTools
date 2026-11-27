@@ -141,6 +141,16 @@ Une série importée est une grandeur `fichier` de `type_fichier` `dicom`, stock
 
 `empreinte` du stockage porte sur le zip, `empreinte_pixels` sur les seuls pixels : celle-ci ne change pas si les balises sont réécrites.
 
+À partir du format 7 de la page, un onglet de type `dicom` garde dans `mesures` les ROI, profils et annotations tracés dans le visualiseur. Chaque élément appartient à un repère, `cadre_reference` (le Frame of Reference UID) : ses mesures se montrent sur toutes les séries de ce repère. Une série sans repère garde les siennes sous son nom, `serie`. Toutes les positions sont en mm, dans le repère patient DICOM (LPS) :
+
+| Champ | Contenu |
+|---|---|
+| `rois` | Définition de chaque ROI, comme `ROI.vers_dict` : `nom`, `forme` (`rectangle`, `ellipse`, `polygone`, `sphere`, `seuil`), `plan` et `indice` de sa coupe (à partir de 0) pour une ROI 2D, `points_mm`, `centre_mm` et `rayon_mm`, `seuil_bas`, `seuil_haut`, `pourcentage_du_max`, `graine_mm`, `dans` (une autre ROI), `couleur` |
+| `profils` | `nom`, `depart_mm` et `arrivee_mm` : les valeurs se relisent sur l'image affichée |
+| `annotations` | `forme` (`fleche`, `texte`…), `plan`, `indice`, `points_mm` (queue puis pointe d'une flèche), `texte`, `couleur` |
+
+Ce ne sont pas des grandeurs : un résultat à garder passe par un tableau de la page.
+
 `objets/.cache_empreintes.json` retient les empreintes déjà calculées. Il n'est pas versionné et peut être supprimé : il se reconstruit.
 
 ## Composante d'incertitude

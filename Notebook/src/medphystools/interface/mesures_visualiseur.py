@@ -1,17 +1,19 @@
 """Panneau « Mesures » du visualiseur : ROI et leurs statistiques, profils, annotations.
 
 Le panneau ne calcule rien lui-même : il montre ce que tient le visualiseur et lui transmet
-les demandes. Sans hôte, il propose d'exporter en CSV ; dans le cahier de labo, l'onglet
-DICOM lui donne un `Enregistreur` pour écrire les résultats dans la page.
+les demandes. Il exporte toujours en CSV, et les ROI en RTSTRUCT ; dans le cahier de labo,
+l'onglet DICOM lui donne un `Enregistreur` pour en faire aussi un tableau de la page. Un
+clic droit sur une ligne propose d'aller sur sa coupe.
 """
 
 import math
 from collections.abc import Callable, Sequence
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 import numpy as np
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QPoint, Qt, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -22,6 +24,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QMenu,
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
@@ -144,6 +147,8 @@ class PanneauMesures(QWidget):
     retrait_demande = Signal(str, int)
     renommage = Signal(str, int, str)
     capture_demandee = Signal()
+    rtstruct_demande = Signal()
+    aller_demande = Signal(str, int)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -154,11 +159,21 @@ class PanneauMesures(QWidget):
         self._remplissage = False
         # Pour les tests : les dialogues de fichiers et les messages passent par ici.
         self.choisir_fichier: Callable[[str, str], str] = self._choisir_fichier
+        self.executer_menu: Callable[[QMenu, QPoint], object] = self._executer_menu
 
         self.onglets = QTabWidget()
         self.onglets.addTab(self._construire_rois(), "ROI")
         self.onglets.addTab(self._construire_profils(), "Profils")
         self.onglets.addTab(self._construire_annotations(), "Annotations")
+        for nature, table in (
+            ("roi", self.table_rois),
+            ("profil", self.table_profils),
+            ("annotation", self.table_annotations),
+        ):
+            table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            table.customContextMenuRequested.connect(
+                partial(self._menu_ligne, nature, table)
+            )
         self.message = QLabel("")
         self.message.setObjectName("discret")
         self.message.setWordWrap(True)
@@ -210,13 +225,26 @@ class PanneauMesures(QWidget):
         )
         self.bouton_csv_rois = QPushButton("Exporter en CSV…")
         self.bouton_csv_rois.clicked.connect(self.exporter_rois)
-        self.bouton_page_rois = QPushButton("Enregistrer dans la page")
+        self.bouton_rtstruct = QPushButton("Exporter en RTSTRUCT…")
+        self.bouton_rtstruct.setToolTip(
+            "Les ROI en contours DICOM, sur les coupes de l'image : à relire dans un TPS"
+        )
+        self.bouton_rtstruct.clicked.connect(self.rtstruct_demande)
+        self.bouton_page_rois = QPushButton("Tableau dans la page")
+        self.bouton_page_rois.setToolTip(
+            "Crée un tableau de la page : une ligne par ROI, avec ses statistiques"
+        )
         self.bouton_page_rois.clicked.connect(self._enregistrer_rois)
+        # Deux lignes : quatre boutons côte à côte élargiraient le panneau, aux dépens
+        # des coupes.
         boutons = QHBoxLayout()
         boutons.addWidget(self.bouton_retirer_roi)
         boutons.addStretch()
-        boutons.addWidget(self.bouton_csv_rois)
         boutons.addWidget(self.bouton_page_rois)
+        exports = QHBoxLayout()
+        exports.addStretch()
+        exports.addWidget(self.bouton_csv_rois)
+        exports.addWidget(self.bouton_rtstruct)
 
         aide = QLabel(
             "Outil « Seuil » : clic sur la région à garder. Un pixel compte si son centre "
@@ -228,6 +256,7 @@ class PanneauMesures(QWidget):
         disposition = QVBoxLayout(page)
         disposition.addWidget(self.table_rois, stretch=1)
         disposition.addLayout(boutons)
+        disposition.addLayout(exports)
         disposition.addWidget(QLabel("Réglages de l'outil « Seuil »"))
         disposition.addLayout(reglages)
         disposition.addWidget(aide)
@@ -243,7 +272,7 @@ class PanneauMesures(QWidget):
         )
         self.bouton_csv_profils = QPushButton("Exporter en CSV…")
         self.bouton_csv_profils.clicked.connect(self.exporter_profils)
-        self.bouton_page_profils = QPushButton("Enregistrer dans la page")
+        self.bouton_page_profils = QPushButton("Tableau dans la page")
         self.bouton_page_profils.setToolTip(
             "Crée un tableau avec les valeurs de tous les profils, et un onglet de graphes"
         )
@@ -393,6 +422,27 @@ class PanneauMesures(QWidget):
         self._remplissage = False
 
     # --- Modifications --------------------------------------------------------------------
+
+    def _menu_ligne(self, nature: str, table: QTableWidget, position: QPoint) -> None:
+        """Clic droit sur une ligne : aller sur sa coupe, ou la retirer."""
+        element = table.itemAt(position)
+        if element is None:
+            return
+        rang = element.row()
+        table.selectRow(rang)
+        menu = QMenu(table)
+        aller = menu.addAction("Aller sur la coupe")
+        retirer = menu.addAction("Retirer")
+        choisie = self.executer_menu(menu, table.viewport().mapToGlobal(position))
+        if choisie is aller:
+            self.aller_demande.emit(nature, rang)
+        elif choisie is retirer:
+            self.retrait_demande.emit(nature, rang)
+        menu.deleteLater()
+
+    @staticmethod
+    def _executer_menu(menu: QMenu, position: QPoint) -> object:
+        return menu.exec(position)
 
     def _retirer(self, nature: str, table: QTableWidget) -> None:
         rang = table.currentRow()

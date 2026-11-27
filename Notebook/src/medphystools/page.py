@@ -46,7 +46,7 @@ from medphystools.unites import (
     verifier_unite,
 )
 
-VERSION_SCHEMA = 6
+VERSION_SCHEMA = 7
 MOTIF_ID_PAGE = r"^\d{4}-\d{2}-\d{2}_[a-z0-9]+(-[a-z0-9]+)*_\d{4,}$"
 # Format : site.service.modalite.fabricant-modele.numero-serie
 MOTIF_MACHINE = r"^[^.\s]+\.[^.\s]+\.[^.\s]+\.[^.\s]+-[^.\s]+\.[^.\s]+$"
@@ -773,6 +773,110 @@ class OngletAjustements(OngletDonnees):
     prereglage: PrereglageAjustement | None = None
 
 
+# Une position en mm, dans le repère patient DICOM (LPS).
+PointMm = tuple[
+    Annotated[float, Field(allow_inf_nan=False)],
+    Annotated[float, Field(allow_inf_nan=False)],
+    Annotated[float, Field(allow_inf_nan=False)],
+]
+Couleur = tuple[
+    Annotated[int, Field(ge=0, le=255)],
+    Annotated[int, Field(ge=0, le=255)],
+    Annotated[int, Field(ge=0, le=255)],
+]
+PlanCoupe = Literal["axial", "sagittal", "coronal"]
+_Mesure = Annotated[float, Field(allow_inf_nan=False)]
+
+
+class RoiEnregistree(_Modele):
+    """La définition d'une ROI du visualiseur, telle que l'écrit `ROI.vers_dict`."""
+
+    nom: str = Field(min_length=1)
+    forme: Literal["rectangle", "ellipse", "polygone", "sphere", "seuil"]
+    plan: PlanCoupe | None = None
+    indice: int | None = Field(default=None, ge=0)
+    points_mm: tuple[PointMm, ...] = ()
+    centre_mm: PointMm | None = None
+    rayon_mm: _Mesure | None = Field(default=None, gt=0)
+    seuil_bas: _Mesure | None = None
+    seuil_haut: _Mesure | None = None
+    pourcentage_du_max: _Mesure | None = Field(default=None, gt=0, le=100)
+    graine_mm: PointMm | None = None
+    dans: "RoiEnregistree | None" = None
+    couleur: Couleur = (0, 200, 255)
+
+
+class ProfilEnregistre(_Modele):
+    """Un profil : son segment seulement. Ses valeurs se relisent sur l'image affichée."""
+
+    nom: str = Field(min_length=1)
+    depart_mm: PointMm
+    arrivee_mm: PointMm
+
+
+class AnnotationEnregistree(_Modele):
+    """Une flèche ou un texte posé sur une coupe du visualiseur."""
+
+    forme: Literal["fleche", "ligne", "texte", "rectangle", "ellipse"]
+    plan: PlanCoupe
+    indice: int = Field(ge=0)
+    points_mm: tuple[PointMm, ...] = Field(min_length=1)
+    texte: str = ""
+    couleur: Couleur = (255, 214, 0)
+
+
+class MesuresDicom(_Modele):
+    """Les ROI, profils et annotations tracés dans le visualiseur, pour un repère.
+
+    Comme dans le visualiseur, les mesures appartiennent à un repère (`cadre_reference`,
+    le Frame of Reference UID) : elles se montrent sur toutes les séries de ce repère.
+    Une série sans repère garde les siennes sous son nom (`serie`).
+    """
+
+    cadre_reference: UidDicom | None = None
+    serie: Nom | None = None
+    rois: tuple[RoiEnregistree, ...] = ()
+    profils: tuple[ProfilEnregistre, ...] = ()
+    annotations: tuple[AnnotationEnregistree, ...] = ()
+
+    @model_validator(mode="after")
+    def _verifier_cle(self) -> "MesuresDicom":
+        if (self.cadre_reference is None) == (self.serie is None):
+            raise ValueError(
+                "Des mesures DICOM appartiennent soit à un repère, soit à une série."
+            )
+        return self
+
+    @property
+    def cle(self) -> str:
+        return self.cadre_reference or f"serie:{self.serie}"
+
+    @property
+    def vide(self) -> bool:
+        return not (self.rois or self.profils or self.annotations)
+
+
+class OngletDicom(OngletDonnees):
+    """Un onglet de séries DICOM, avec les mesures tracées dans le visualiseur."""
+
+    mesures: tuple[MesuresDicom, ...] = ()
+
+    @model_validator(mode="after")
+    def _verifier_mesures(self) -> "OngletDicom":
+        cles = [m.cle for m in self.mesures]
+        doublons = sorted({c for c in cles if cles.count(c) > 1})
+        if doublons:
+            raise ValueError(
+                f"Mesures DICOM données plusieurs fois : {', '.join(doublons)}."
+            )
+        for mesures in self.mesures:
+            if mesures.serie is not None and mesures.serie not in self.grandeurs:
+                raise ValueError(
+                    f"Mesures DICOM de « {mesures.serie} », absente de l'onglet."
+                )
+        return self
+
+
 class OngletNotes(Onglet):
     """Un onglet de commentaires et de photos annotées."""
 
@@ -800,7 +904,7 @@ enregistrer_type_onglet("notes", OngletNotes)
 enregistrer_type_onglet("scalaires", OngletDonnees)
 enregistrer_type_onglet("tableau", OngletDonnees)
 enregistrer_type_onglet("fichiers", OngletDonnees)
-enregistrer_type_onglet("dicom", OngletDonnees)
+enregistrer_type_onglet("dicom", OngletDicom)
 enregistrer_type_onglet("graphes", OngletGraphes)
 enregistrer_type_onglet("ajustements", OngletAjustements)
 

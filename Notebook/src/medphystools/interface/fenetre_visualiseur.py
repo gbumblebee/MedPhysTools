@@ -36,6 +36,8 @@ from medphystools.outils_image import (
 from medphystools.volumes import Volume
 
 if TYPE_CHECKING:
+    from pydicom.dataset import Dataset
+
     from medphystools.visualisation import ContenuAffiche
 
 _AUCUNE = "Aucune"
@@ -87,6 +89,7 @@ class FenetreVisualiseur(QMainWindow):
             forcer=forcer,
             nom_superposition=contenu.nom_superposition,
         )
+        self.visualiseur.entetes_images = self._entetes_images
         self._selectionner_depart()
         self.choix_image.activated.connect(self._series_choisies)
         self.choix_superposition.activated.connect(self._series_choisies)
@@ -100,6 +103,13 @@ class FenetreVisualiseur(QMainWindow):
                 and serie._volume is self.contenu.superposition
             ):
                 self.choix_superposition.setCurrentIndex(rang + 1)
+
+    def _entetes_images(self) -> list["Dataset"]:
+        """Les fichiers de la série affichée, si elle vient de fichiers DICOM."""
+        for serie in self.contenu.series:
+            if serie._volume is self.visualiseur.volume:
+                return serie.jeux()
+        return []
 
     def _series_choisies(self, _rang: int) -> None:
         """Change d'image ou de superposition : les mesures restent si le repère est le même."""
@@ -253,6 +263,14 @@ class Visualisation:
         nom: str | None = None,
     ) -> Profil:
         return self.visualiseur.ajouter_profil(depart_mm, arrivee_mm, nom)
+
+    def exporter_rtstruct(self, chemin: str | Path) -> Path:
+        """Écrit les ROI dans un fichier RTSTRUCT, sur l'image affichée.
+
+        Si l'image vient de fichiers DICOM, le RTSTRUCT reprend leur patient et leur étude,
+        et désigne l'image de chaque contour.
+        """
+        return self.visualiseur.exporter_rtstruct(chemin)
 
     def capturer_svg(self, chemin: str | Path, plan: str | None = None) -> Path:
         """Écrit la coupe en SVG, avec ROI, profils et annotations modifiables."""

@@ -274,22 +274,29 @@ class ToileGraphe(QWidget):
         z, barres_z, libelle_z = self._axe_3d(donnees.z, reglages.echelle_z)
         if reglages.surface:
             self._tracer_surface(axes, x, y, z)
-        axes.errorbar(
-            x,
-            y,
-            z,
-            xerr=barres_x if reglages.barres else None,
-            yerr=barres_y if reglages.barres else None,
-            zerr=barres_z if reglages.barres else None,
-            color=SERIES[0],
-            ecolor=SERIES[0],
-            marker=_MARQUEURS[0],
-            markersize=5,
-            linestyle="-" if reglages.relier and not reglages.surface else "none",
-            linewidth=1.5,
-            elinewidth=1,
-            capsize=2,
-        )
+        style = {
+            "color": SERIES[0],
+            "marker": _MARQUEURS[0],
+            "markersize": 5,
+            "linestyle": "-" if reglages.relier and not reglages.surface else "none",
+            "linewidth": 1.5,
+        }
+        if reglages.barres:
+            axes.errorbar(
+                x,
+                y,
+                z,
+                xerr=barres_x,
+                yerr=barres_y,
+                zerr=barres_z,
+                ecolor=SERIES[0],
+                elinewidth=1,
+                capsize=2,
+                **style,
+            )
+        else:
+            # Sans aucune barre, errorbar en 3D lève une IndexError (matplotlib 3.11).
+            axes.plot(x, y, z, **style)
         axes.set_xlabel(libelle_x)
         axes.set_ylabel(libelle_y)
         axes.set_zlabel(libelle_z)

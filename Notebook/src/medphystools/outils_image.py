@@ -28,6 +28,12 @@ from matplotlib import colormaps
 from matplotlib.path import Path as Trace
 from scipy.ndimage import label, map_coordinates
 
+from medphystools.page import (
+    AnnotationEnregistree,
+    MesuresDicom,
+    ProfilEnregistre,
+    RoiEnregistree,
+)
 from medphystools.volumes import (
     Structure,
     Volume,
@@ -259,6 +265,14 @@ class Profil:
         tableau.attrs["nom"] = self.nom
         return tableau
 
+    def vers_dict(self) -> dict[str, Any]:
+        """Ce qui refait ce profil sur une image : son nom et son segment, en mm."""
+        return {
+            "nom": self.nom,
+            "depart_mm": np.asarray(self.depart_mm).round(4).tolist(),
+            "arrivee_mm": np.asarray(self.arrivee_mm).round(4).tolist(),
+        }
+
     def __repr__(self) -> str:
         return (
             f"<Profil {self.nom} : {len(self.valeurs)} points sur "
@@ -394,6 +408,9 @@ def _grille_de_coupe(volume: Volume, plan: str) -> tuple[np.ndarray, np.ndarray]
     return np.mgrid[0 : forme[0], 0 : forme[1]].astype(np.float64)
 
 
+_TOLERANCE_PIXEL = 1e-6
+
+
 def _masque_forme_2d(
     volume: Volume, plan: str, forme: str, sommets: np.ndarray
 ) -> np.ndarray:
@@ -403,18 +420,19 @@ def _masque_forme_2d(
         (l0, c0), (l1, c1) = sommets[0], sommets[-1]
         haut, bas = sorted((l0, l1))
         gauche, droite = sorted((c0, c1))
+        # Un coin posé sur le centre d'un pixel le garde, aux arrondis du calcul près.
         if forme == "rectangle":
             return (
-                (lignes >= haut)
-                & (lignes <= bas)
-                & (colonnes >= gauche)
-                & (colonnes <= droite)
+                (lignes >= haut - _TOLERANCE_PIXEL)
+                & (lignes <= bas + _TOLERANCE_PIXEL)
+                & (colonnes >= gauche - _TOLERANCE_PIXEL)
+                & (colonnes <= droite + _TOLERANCE_PIXEL)
             )
         demi_l = max((bas - haut) / 2, 0.5)
         demi_c = max((droite - gauche) / 2, 0.5)
         return ((lignes - (haut + bas) / 2) / demi_l) ** 2 + (
             (colonnes - (gauche + droite) / 2) / demi_c
-        ) ** 2 <= 1.0
+        ) ** 2 <= 1.0 + _TOLERANCE_PIXEL
     if forme == "polygone":
         trace = Trace(sommets[:, ::-1])  # (x = colonne, y = ligne)
         dedans = trace.contains_points(np.c_[colonnes.ravel(), lignes.ravel()])
@@ -996,3 +1014,58 @@ def ecrire_svg(vue: VueCapturee, chemin: str | Path, largeur_px: int = 800) -> P
     destination = Path(chemin)
     destination.write_text("\n".join(morceaux) + "\n", encoding="utf-8")
     return destination
+
+
+# --- Mesures gardées dans une page --------------------------------------------------------
+
+
+@dataclass
+class DefinitionProfil:
+    """Un profil à relire : son nom et son segment, sans valeurs."""
+
+    nom: str
+    depart_mm: np.ndarray
+    arrivee_mm: np.ndarray
+
+
+def mesures_dicom(
+    rois: Sequence[ROI],
+    profils: Sequence[Profil | DefinitionProfil],
+    annotations: Sequence[AnnotationImage],
+    cadre_reference: str | None = None,
+    serie: str | None = None,
+) -> MesuresDicom:
+    """Les mesures du visualiseur, sous la forme où une page les garde."""
+    return MesuresDicom(
+        cadre_reference=cadre_reference,
+        serie=None if cadre_reference else serie,
+        rois=tuple(RoiEnregistree.model_validate(r.vers_dict()) for r in rois),
+        profils=tuple(
+            ProfilEnregistre(
+                nom=p.nom,
+                depart_mm=tuple(np.asarray(p.depart_mm, float).round(4).tolist()),
+                arrivee_mm=tuple(np.asarray(p.arrivee_mm, float).round(4).tolist()),
+            )
+            for p in profils
+        ),
+        annotations=tuple(
+            AnnotationEnregistree.model_validate(a.vers_dict()) for a in annotations
+        ),
+    )
+
+
+def lire_mesures_dicom(
+    mesures: MesuresDicom,
+) -> tuple[list[ROI], list[DefinitionProfil], list[AnnotationImage]]:
+    """Refait les ROI, les segments des profils et les annotations gardés dans une page."""
+    rois = [ROI.depuis_dict(r.model_dump(exclude_defaults=True)) for r in mesures.rois]
+    profils = [
+        DefinitionProfil(
+            p.nom, np.asarray(p.depart_mm, float), np.asarray(p.arrivee_mm, float)
+        )
+        for p in mesures.profils
+    ]
+    annotations = [
+        AnnotationImage.depuis_dict(a.model_dump()) for a in mesures.annotations
+    ]
+    return rois, profils, annotations

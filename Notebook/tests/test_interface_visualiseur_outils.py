@@ -6,12 +6,17 @@ import xml.etree.ElementTree as ET
 import numpy as np
 import pytest
 from PySide6.QtCore import QEvent, Qt
-from PySide6.QtGui import QMouseEvent
+from PySide6.QtGui import QKeyEvent, QMouseEvent
 from PySide6.QtWidgets import QApplication
 
 from medphystools.interface.visualiseur import VisualiseurVolume
-from medphystools.outils_image import AVERTISSEMENT_FORCE, ROI
-from medphystools.volumes import Volume
+from medphystools.outils_image import (
+    AVERTISSEMENT_FORCE,
+    ROI,
+    AnnotationImage,
+    point_du_pixel,
+)
+from medphystools.volumes import Volume, pixel_du_voxel
 
 CADRE = "1.2.3.4"
 
@@ -346,3 +351,117 @@ def test_copier_la_position_donne_une_ligne_de_python(visu):
     assert espace["position_mm"] == (5.0, 4.0, 3.0)
     visu.aller_au_point(espace["position_mm"])
     assert visu.voxel == [3, 4, 5]
+
+
+# --- Reprendre une annotation, aller sur la coupe d'une mesure ------------------------------
+
+
+def _en_mm(visu, plan, indice, pixel):
+    return point_du_pixel(visu.volume, plan, indice, *pixel)
+
+
+def test_une_fleche_se_reprend_par_sa_pointe_puis_en_entier(visu):
+    visu.afficher(scanner())
+    vue = visu.vues["axial"]
+    indice = vue.indice
+    fleche = visu.ajouter_annotation(
+        AnnotationImage(
+            "fleche",
+            "axial",
+            indice,
+            np.array([_en_mm(visu, "axial", indice, p) for p in ((5, 5), (10, 10))]),
+        )
+    )
+    changements = []
+    visu.mesures_changees.connect(lambda: changements.append(1))
+    croix = list(visu.voxel)
+
+    vue.mouseMoveEvent(
+        evenement(QEvent.Type.MouseMove, vue, (10, 10), Qt.MouseButton.NoButton)
+    )
+    assert vue.cursor().shape() == Qt.CursorShape.OpenHandCursor
+    glisser(vue, (10, 10), (12, 15))
+    assert np.allclose(fleche.points_mm[0], _en_mm(visu, "axial", indice, (5, 5)))
+    assert np.allclose(fleche.points_mm[1], _en_mm(visu, "axial", indice, (12, 15)))
+    assert visu.voxel == croix
+    assert changements == [1]
+
+    glisser(vue, (8.5, 10.0), (10.5, 11.0))
+    attendus = [_en_mm(visu, "axial", indice, p) for p in ((7, 6), (14, 16))]
+    assert np.allclose(fleche.points_mm, attendus)
+    assert changements == [1, 1]
+    # Ailleurs, le clic vise toujours.
+    cliquer(vue, (2, 30))
+    assert visu.voxel != croix
+
+
+def test_un_texte_se_deplace_et_echap_annule(visu):
+    visu.afficher(scanner())
+    visu.choisir_outil("texte")
+    vue = visu.vues["axial"]
+    indice = vue.indice
+    depart = _en_mm(visu, "axial", indice, (20, 20))
+    texte = visu.ajouter_annotation(
+        AnnotationImage("texte", "axial", indice, np.array([depart]), "note")
+    )
+    glisser(vue, (20, 20), (22, 25))
+    assert len(visu.annotations) == 1, "le clic sur un texte ne doit pas en créer un"
+    assert np.allclose(texte.points_mm[0], _en_mm(visu, "axial", indice, (22, 25)))
+
+    avant = texte.points_mm.copy()
+    vue.mousePressEvent(evenement(QEvent.Type.MouseButtonPress, vue, (22, 25)))
+    vue.mouseMoveEvent(evenement(QEvent.Type.MouseMove, vue, (5, 5)))
+    assert not np.allclose(texte.points_mm, avant)
+    vue.keyPressEvent(
+        QKeyEvent(
+            QEvent.Type.KeyPress, Qt.Key.Key_Escape, Qt.KeyboardModifier.NoModifier
+        )
+    )
+    assert np.allclose(texte.points_mm, avant)
+    vue.mouseReleaseEvent(evenement(QEvent.Type.MouseButtonRelease, vue, (5, 5)))
+    assert np.allclose(texte.points_mm, avant)
+
+
+def _clic_droit_sur(visu, onglet, table, choix):
+    visu.onglets_droite.setCurrentWidget(visu.mesures)
+    visu.mesures.onglets.setCurrentIndex(onglet)
+    QApplication.processEvents()
+    visu.mesures.executer_menu = lambda menu, _position: next(
+        a for a in menu.actions() if a.text() == choix
+    )
+    position = table.visualItemRect(table.item(0, 0)).center()
+    nature = {0: "roi", 1: "profil", 2: "annotation"}[onglet]
+    visu.mesures._menu_ligne(nature, table, position)
+
+
+def test_le_clic_droit_va_sur_la_coupe_d_une_annotation(visu):
+    visu.afficher(scanner())
+    autre = 3
+    assert visu.vues["axial"].indice != autre
+    visu.ajouter_annotation(
+        AnnotationImage(
+            "texte",
+            "axial",
+            autre,
+            np.array([_en_mm(visu, "axial", autre, (7, 9))]),
+            "ici",
+        )
+    )
+    _clic_droit_sur(visu, 2, visu.mesures.table_annotations, "Aller sur la coupe")
+    assert visu.vues["axial"].indice == autre
+    assert np.allclose(pixel_du_voxel(visu.volume, "axial", visu.voxel)[1:], (7, 9))
+    _clic_droit_sur(visu, 2, visu.mesures.table_annotations, "Retirer")
+    assert visu.annotations == []
+
+
+def test_le_clic_droit_va_sur_la_coupe_d_une_roi_et_d_un_profil(visu):
+    visu.afficher(scanner())
+    coins = np.array([_en_mm(visu, "sagittal", 5, p) for p in ((3, 4), (8, 9))])
+    visu.ajouter_roi(ROI("r", "rectangle", "sagittal", 5, coins))
+    assert visu.vues["sagittal"].indice != 5
+    _clic_droit_sur(visu, 0, visu.mesures.table_rois, "Aller sur la coupe")
+    assert visu.vues["sagittal"].indice == 5
+
+    visu.ajouter_profil((2.0, 3.0, 15.0), (12.0, 3.0, 15.0))
+    _clic_droit_sur(visu, 1, visu.mesures.table_profils, "Aller sur la coupe")
+    assert np.allclose(visu.position_mm(), (7.0, 3.0, 15.0))

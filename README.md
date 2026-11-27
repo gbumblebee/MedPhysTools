@@ -6,7 +6,7 @@ The first and only application so far is **MedPhysNotebook**, a local laboratory
 
 > **French only for now.** The interface, the documentation and the Python names (`Archive`, `mesures`, `incertitude`…) only exist in French. Translations do not exist yet.
 
-> **Early-stage project.** It is developed on Linux, and has not yet been tried on a real Windows computer. DICOM import has only been tried on synthetic files. This is not a certified medical device: check its results independently before relying on them. Patient dosimetry is out of scope.
+> **Early-stage project.** It is developed on Linux, and has not yet been tried on a real Windows computer or Mac. DICOM import has only been tried on synthetic files. This is not a certified medical device: check its results independently before relying on them. Patient dosimetry is out of scope.
 
 ## What MedPhysNotebook does
 
@@ -32,7 +32,7 @@ uv sync
 uv run medphysnotebook
 ```
 
-On Windows, after `uv sync`, you can also double-click `lanceurs\windows\medphysnotebook.vbs`.
+On Windows, after `uv sync`, you can also double-click `lanceurs\windows\medphysnotebook.vbs`. On macOS, double-click `lanceurs/mac/installer_application.command` once: it puts `MedPhysNotebook.app`, with its icon, in `~/Applications` (not yet tried on a real Mac). On Linux, `lanceurs/linux/installer_lanceur.sh` adds it to the application list.
 
 ## Examples
 
@@ -127,6 +127,7 @@ v.position_mm, v.voxel, v.coupes         # where the cursor is
 v.statistiques()                          # one row per ROI: volume, mean, standard deviation…
 v.tableau_profils()                       # profiles as a pandas DataFrame
 v.capturer_svg("figure.svg")              # slice with editable annotations
+v.exporter_rtstruct("rois.dcm")           # ROIs as an RTSTRUCT, on the slices of the image
 ```
 
 In Jupyter, the window stays open while you keep working (`visualiser` turns on `%gui qt` itself). In a script, the call returns when the window is closed.
@@ -167,6 +168,7 @@ for entry in page.historique():
 
 All of these are in French:
 
+- [Guided tour: a demo notebook with one page that uses every feature](Notebook/docs/tutoriel/visite_guidee.md) (DICOM with dose and RTSTRUCT, tables, fits, calculations, notes)
 - [Tutorial notebook: reading an archive from Python](Notebook/docs/tutoriel/lire_une_archive.ipynb)
 - [Writing a LaTeX report with the exported values](Notebook/docs/tutoriel/rapport_latex.md), with a [complete example](Notebook/docs/tutoriel/rapport_exemple)
 - [Archive file format](Notebook/src/medphystools/FORMAT.md)
