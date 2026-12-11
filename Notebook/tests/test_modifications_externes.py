@@ -3,6 +3,7 @@
 import json
 import os
 import shutil
+import threading
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
@@ -69,6 +70,49 @@ def test_une_archive_saine_ne_cree_aucune_version(arc):
     avant = len(arc._depot.commits())
     assert arc.enregistrer_modifications_externes() == []
     assert len(arc._depot.commits()) == avant
+
+
+def test_un_enregistrement_en_cours_n_est_pas_pris_pour_une_modification_externe(arc):
+    """La vérification à l'ouverture tourne dans un autre fil que les enregistrements."""
+    ecrit = threading.Event()
+    continuer = threading.Event()
+    commit_d_origine = arc._depot.enregistrer
+
+    def commit_ralenti(*args, **kwargs):
+        ecrit.set()  # Les fichiers sont écrits, le commit n'est pas encore fait.
+        assert continuer.wait(10)
+        return commit_d_origine(*args, **kwargs)
+
+    arc._depot.enregistrer = commit_ralenti
+    erreurs = []
+    enregistres = []
+
+    def en_fond(action):
+        try:
+            action()
+        except BaseException as erreur:
+            erreurs.append(erreur)
+
+    page = page_de_test().model_copy(update={"id": "2026-11-14_decroissance_0002"})
+    ecriture = threading.Thread(
+        target=en_fond,
+        args=(lambda: arc.creer_page(page, tableaux={"t": {"act": [1.0]}}),),
+    )
+    verification = threading.Thread(
+        target=en_fond,
+        args=(lambda: enregistres.extend(arc.enregistrer_modifications_externes()),),
+    )
+    ecriture.start()
+    assert ecrit.wait(10)
+    verification.start()
+    verification.join(0.3)
+    assert verification.is_alive()  # Elle attend la fin de l'enregistrement.
+    continuer.set()
+    ecriture.join(10)
+    verification.join(10)
+    assert erreurs == []
+    assert enregistres == []
+    assert [e.nature for e in arc.historique(page.id)] == ["création"]
 
 
 def test_une_modification_a_la_main_devient_une_version_fidele(arc):

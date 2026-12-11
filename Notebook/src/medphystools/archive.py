@@ -8,13 +8,15 @@ import json
 import os
 import re
 import shutil
+import threading
 import tomllib
 import unicodedata
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import date, datetime, timezone
+from functools import wraps
 from importlib import resources
 from pathlib import Path, PurePosixPath
-from typing import Any, Literal
+from typing import Any, Concatenate, Literal
 
 import pandas as pd
 import tomli_w
@@ -257,11 +259,30 @@ def _en_sujet(texte: str) -> str:
     return sujet[:_LONGUEUR_MAX_SUJET].rstrip("-") or "page"
 
 
+def _ecriture[**P, R](
+    methode: Callable[Concatenate["Archive", P], R],
+) -> Callable[Concatenate["Archive", P], R]:
+    """Réserve l'archive le temps d'écrire des fichiers et d'en faire le commit.
+
+    La vérification à l'ouverture tourne dans un autre fil : sans cela, elle verrait un
+    fichier écrit mais pas encore commité comme une modification hors du logiciel, et
+    deux commits simultanés se refuseraient l'un l'autre.
+    """
+
+    @wraps(methode)
+    def reservee(archive: "Archive", *args: P.args, **kwargs: P.kwargs) -> R:
+        with archive._verrou_ecriture:
+            return methode(archive, *args, **kwargs)
+
+    return reservee
+
+
 class Archive:
     """Une archive ouverte."""
 
     def __init__(self, chemin: str | Path) -> None:
         self.racine = chemin_long(chemin)
+        self._verrou_ecriture = threading.RLock()
         self.configuration = _lire_configuration(self.racine)
         self._depot = Depot(self.racine)
         self._index = Index(self.racine / "index.sqlite", self.racine / "pages")
@@ -323,6 +344,7 @@ class Archive:
 
     # --- Machines --------------------------------------------------------------
 
+    @_ecriture
     def declarer_machine(self, machine: str) -> None:
         """Ajoute une machine à `archive.toml`, si elle n'y est pas déjà."""
         if not re.fullmatch(MOTIF_MACHINE, machine):
@@ -347,6 +369,7 @@ class Archive:
     def _chemin_gabarit(self, reference: str) -> Path:
         return self.racine / "gabarits" / verifier_nom_windows(f"{reference}.toml")
 
+    @_ecriture
     def enregistrer_gabarit(self, gabarit: Gabarit) -> None:
         """Enregistre un gabarit. Une version existante ne peut pas changer de contenu."""
         chemin = self._chemin_gabarit(gabarit.reference)
@@ -500,6 +523,7 @@ class Archive:
             chemin.parent.mkdir(parents=True, exist_ok=True)
             ecrire_atomique(chemin, texte)
 
+    @_ecriture
     def creer_page(
         self,
         page: Page,
@@ -551,6 +575,7 @@ class Archive:
             auteur or page.auteur,
         )
 
+    @_ecriture
     def dupliquer_page(
         self,
         id_page: str,
@@ -627,6 +652,7 @@ class Archive:
                     )
         return tuple(modifications)
 
+    @_ecriture
     def modifier_page(
         self,
         page: Page,
@@ -701,6 +727,7 @@ class Archive:
         )
         return True
 
+    @_ecriture
     def valider_page(self, id_page: str, auteur: str | None = None) -> Page:
         """Fait passer un brouillon au statut « validée » et renvoie la page validée."""
         ancienne = self.lire_page(id_page)
@@ -732,6 +759,7 @@ class Archive:
         ecrire_atomique(chemin, f"{texte}corbeille/\n")
         return [".gitignore"]
 
+    @_ecriture
     def supprimer_page(
         self, id_page: str, motif: str | None = None, auteur: str | None = None
     ) -> Path:
@@ -1331,6 +1359,7 @@ class Archive:
                 ecarts.add(relatif)
         return sorted(ecarts)
 
+    @_ecriture
     def enregistrer_reprise(self, motif: str, auteur: str | None = None) -> list[str]:
         """Enregistre l'état actuel des fichiers non tracés, avec un motif obligatoire.
 
@@ -1378,6 +1407,7 @@ class Archive:
                     modifications.extend(_differences_csv_brutes(nom, avant, apres))
         return tuple(modifications)
 
+    @_ecriture
     def enregistrer_modifications_externes(self) -> list[str]:
         """Crée une nouvelle version de tout fichier suivi qui a changé hors du logiciel.
 

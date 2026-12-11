@@ -211,7 +211,8 @@ def test_sans_les_valeurs_seule_l_organisation_reste(arc, source):
         ("dbl_t", "2 * t.act"),
     ]
     assert par_type[OngletAjustements].prereglage.y == "dbl_t"
-    assert "007" not in (arc.emplacement_page(copie.id) / "page.json").read_text()
+    # La valeur de l'identifiant, entre guillemets : une heure peut contenir « 007 ».
+    assert '"007"' not in (arc.emplacement_page(copie.id) / "page.json").read_text()
 
 
 def test_dupliquer_deux_fois_sans_les_valeurs_ne_perd_rien(arc, source):
