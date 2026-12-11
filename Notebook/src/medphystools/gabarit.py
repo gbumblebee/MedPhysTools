@@ -227,7 +227,7 @@ def _colonnes_utiles(
     return [c for c in tableau.colonnes if not isinstance(c, ColonneIncertitude)]
 
 
-def _ajustement_de(page: Page, onglet: Onglet) -> Ajustement | None:
+def ajustement_de(page: Page, onglet: Onglet) -> Ajustement | None:
     """L'ajustement que montre un onglet d'ajustement, s'il en a un."""
     for nom in getattr(onglet, "grandeurs", ()):
         grandeur = next((g for g in page.mesures if g.nom == nom), None)
@@ -236,7 +236,7 @@ def _ajustement_de(page: Page, onglet: Onglet) -> Ajustement | None:
     return None
 
 
-def _prereglage_de(ajustement: Ajustement) -> PrereglageAjustement:
+def prereglage_de(ajustement: Ajustement) -> PrereglageAjustement:
     """Garde le modèle d'un ajustement, sans son résultat.
 
     Une formule personnalisée a besoin d'un point de départ pour converger, et ses unités
@@ -299,7 +299,7 @@ def onglets_choisissables(page: Page) -> list[OngletChoisissable]:
                 [reglages.x, *reglages.y, *((reglages.z,) if reglages.z else ())],
             )
         elif onglet.type == "ajustements":
-            ajustement = _ajustement_de(page, onglet)
+            ajustement = ajustement_de(page, onglet)
             if ajustement is None:
                 continue
             utilisees = (ajustement.tableau, [ajustement.x, ajustement.y])
@@ -339,9 +339,9 @@ def _onglet_prevu(
                 ),
             )
     else:
-        ajustement = _ajustement_de(page, onglet)
+        ajustement = ajustement_de(page, onglet)
         if ajustement is not None:
-            return AjustementPrevu(titre=titre, prereglage=_prereglage_de(ajustement))
+            return AjustementPrevu(titre=titre, prereglage=prereglage_de(ajustement))
     raise ValueError(f"L'onglet « {titre} » n'a rien à reprendre dans un gabarit.")
 
 
@@ -356,7 +356,7 @@ def _onglets_prevus(
     ajustements = [
         a.nom
         for identifiant in choisis
-        if (a := _ajustement_de(page, par_id[identifiant])) is not None
+        if (a := ajustement_de(page, par_id[identifiant])) is not None
     ]
     return tuple(_onglet_prevu(page, par_id[i], ajustements) for i in choisis)
 

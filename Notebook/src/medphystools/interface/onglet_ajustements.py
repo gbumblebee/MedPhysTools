@@ -721,6 +721,11 @@ class EditeurAjustements(EditeurOnglet):
             or prevu.tableau not in tableaux_tracables(self.page)
         ):
             return
+        # Sans cela, une colonne calculée pas encore prête serait remplacée par une autre.
+        if self.ajustement is None and not {prevu.x, prevu.y} <= set(
+            tableaux_tracables(self.page)[prevu.tableau]
+        ):
+            return
         if self.ajustement is not None and not self._etats():
             return
         self.demander_ajustement()

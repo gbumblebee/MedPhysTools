@@ -51,12 +51,13 @@ from medphystools.interface.onglets import EditeurOnglet, declarer_onglet
 from medphystools.interface.texte_en_grand import afficher_en_grand
 from medphystools.page import (
     Ajustement,
+    CalculPrevu,
     ColonneCalculee,
     ColonneDate,
     GrandeurDerivee,
     Indicateur,
     Onglet,
-    OngletDonnees,
+    OngletCalculs,
     Page,
     Scalaire,
     Tableau,
@@ -415,6 +416,7 @@ class LigneCalcul:
     ) -> None:
         self.editeur = editeur
         self.origine = origine
+        self.prevu: CalculPrevu | None = None
         self.resultat: GrandeurDerivee | ColonneCalculee | None = origine
         self.erreur: str | None = None
         self.avertissement: str | None = None
@@ -478,6 +480,25 @@ class LigneCalcul:
             and not self.formule.text().strip()
             and not self.commentaire.text().strip()
         )
+
+    def preparer(self, prevu: CalculPrevu) -> None:
+        """Reprend un calcul d'une page dupliquée : il se fera quand ses valeurs arriveront."""
+        self.prevu = prevu
+        self.nom.setText(prevu.nom)
+        self.formule.setText(prevu.formule)
+        self.unite.setText(prevu.unite)
+        self.commentaire.setText(prevu.commentaire)
+
+    def sans_resultat(self) -> bool:
+        return self.prevu is not None and self.origine is None and self.resultat is None
+
+    def en_attente(self) -> bool:
+        """Un calcul prévu et pas retouché n'est pas une erreur : ses valeurs manquent."""
+        return self.sans_resultat() and (
+            self.nom.text(),
+            self.formule.text(),
+            self.unite.text(),
+        ) == (self.prevu.nom, self.prevu.formule, self.prevu.unite)
 
     def revenir_en_auto(self) -> None:
         """Vide l'unité si c'est celle que donne le calcul : elle suivra alors la formule.
@@ -575,6 +596,8 @@ class LigneCalcul:
             self.affichage.setText(ecrire_resultat(self.resultat.budget(), k))
             self.bouton_budget.setEnabled(True)
         message = self.erreur or self.avertissement
+        if self.en_attente():
+            message = f"En attente de ses valeurs. {self.erreur or ''}".strip()
         self.message.setText(message or "")
         self.message.setVisible(message is not None)
 
@@ -668,6 +691,10 @@ class EditeurCalculs(EditeurOnglet):
                 self._noms_possedes.append(grandeur.nom)
             else:
                 self._references_conservees.append(reference)
+        presents = {g.nom for g in self.page.mesures}
+        for prevu in getattr(self.onglet, "prevus", ()):
+            if prevu.nom not in presents:
+                self.ajouter_ligne().preparer(prevu)
         if not self.lignes:
             self.ajouter_ligne()
         self._chargement = False
@@ -871,13 +898,23 @@ class EditeurCalculs(EditeurOnglet):
         return self.onglet.model_copy(
             update={
                 "grandeurs": tuple(dict.fromkeys(noms))
-                + tuple(self._references_conservees)
+                + tuple(self._references_conservees),
+                "prevus": tuple(
+                    ligne.prevu
+                    for ligne in self.lignes
+                    if ligne.sans_resultat() and ligne.prevu.nom not in noms
+                ),
             }
         )
 
+    def prevus_sans_valeur(self) -> list[str]:
+        return [p.nom for p in self.valeur().prevus]
+
     def erreurs(self) -> list[str]:
         resultat: list[str] = [
-            ligne.erreur for ligne in self.lignes if ligne.erreur is not None
+            ligne.erreur
+            for ligne in self.lignes
+            if ligne.erreur is not None and not ligne.en_attente()
         ]
         resultat += [
             f"nom « {nom} » utilisé deux fois" for nom in sorted(self._noms_repetes())
@@ -905,4 +942,4 @@ class EditeurCalculs(EditeurOnglet):
             self.modifie.emit()
 
 
-declarer_onglet("calculs", "Calculs", OngletDonnees, EditeurCalculs)
+declarer_onglet("calculs", "Calculs", OngletCalculs, EditeurCalculs)

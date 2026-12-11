@@ -28,6 +28,7 @@ from medphystools.disque import (
     ecrire_atomique,
     verifier_nom_windows,
 )
+from medphystools.duplication import page_dupliquee
 from medphystools.fichiers import (
     CacheEmpreintes,
     EtatFichier,
@@ -515,20 +516,97 @@ class Archive:
         if dossier.exists():
             raise PageRefusee(f"La page « {page.id} » existe déjà.")
         textes = self._preparer_tableaux(page, tableaux)
+        self._ecrire_nouvelle_page(page, textes, auteur)
+        return dossier
 
+    def _ecrire_nouvelle_page(
+        self,
+        page: Page,
+        textes: Mapping[str, str],
+        auteur: str | None = None,
+        motif: str | None = None,
+        source_pieces: Path | None = None,
+    ) -> None:
+        """Écrit une page déjà vérifiée, puis son commit. Un échec ne laisse aucun dossier.
+
+        `source_pieces` est le dossier de la page dont les pièces jointes sont à copier.
+        """
+        dossier = self._dossier_page(page.id)
         dossier.mkdir()
         try:
             self._ecrire_tableaux(page.id, textes)
+            for piece in page.pieces_jointes if source_pieces else ():
+                cible = dossier / piece.chemin
+                cible.parent.mkdir(parents=True, exist_ok=True)
+                verifier_empreinte(source_pieces / piece.chemin, piece.empreinte)
+                shutil.copyfile(source_pieces / piece.chemin, cible)
+                verifier_empreinte(cible, piece.empreinte)
             ecrire_atomique(dossier / "page.json", vers_json(page))
         except BaseException:
             shutil.rmtree(dossier, ignore_errors=True)
             raise
         self._depot.enregistrer(
-            message_commit("création", page.id),
+            message_commit("création", page.id, motif),
             [_chemin_page_json(page.id), *(f"pages/{page.id}/{r}" for r in textes)],
             auteur or page.auteur,
         )
-        return dossier
+
+    def dupliquer_page(
+        self,
+        id_page: str,
+        titre: str,
+        date_mesure: datetime,
+        auteur: str,
+        avec_valeurs: bool = True,
+    ) -> Page:
+        """Crée une copie d'une page, en brouillon, et la renvoie.
+
+        Avec les valeurs, tout est repris : les fichiers bruts restent partagés dans
+        `objets/`, et les pièces jointes sont copiées. Sans les valeurs, seule
+        l'organisation est reprise. L'historique de la copie nomme la page d'origine.
+        """
+        source = self.lire_page(id_page)
+        self._exiger_page_suivie(id_page)
+        copie = page_dupliquee(
+            source,
+            self.nouvel_identifiant(date_mesure, titre),
+            titre,
+            date_mesure,
+            auteur,
+            avec_valeurs,
+        )
+        self._verifier_page(copie)
+        dossier_source = self._dossier_page(id_page)
+        textes: dict[str, str] = {}
+        for tableau in copie.mesures:
+            if not isinstance(tableau, Tableau):
+                continue
+            if avec_valeurs:
+                chemin = dossier_source / tableau.fichier
+                if not chemin.is_file():
+                    raise PageRefusee(
+                        f"Le tableau « {tableau.nom} » n'a pas de données."
+                    )
+                texte = chemin.read_text(encoding="utf-8")
+                lire_csv(tableau, texte)
+            else:
+                texte = ecrire_csv(
+                    tableau,
+                    {
+                        c.nom: []
+                        for c in tableau.colonnes
+                        if getattr(c, "formule", None) is None
+                    },
+                )
+            textes[tableau.fichier] = texte
+        contenu = "avec ses valeurs" if avec_valeurs else "sans ses valeurs"
+        self._ecrire_nouvelle_page(
+            copie,
+            textes,
+            motif=f"dupliquée depuis {id_page}, {contenu}",
+            source_pieces=dossier_source,
+        )
+        return copie
 
     def _modifications_tableaux(
         self, page: Page, textes: Mapping[str, str]

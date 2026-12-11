@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QMenu,
     QMessageBox,
     QPushButton,
+    QRadioButton,
     QStackedWidget,
     QTabWidget,
     QVBoxLayout,
@@ -89,6 +90,7 @@ from medphystools.page import (
 )
 
 _DELAI_ENREGISTREMENT_MS = 800
+_DATE_VIDE = QDateTime(1900, 1, 1, 0, 0, 0)
 _FORMAT_DATE = "dd/MM/yyyy HH:mm"
 _ERREURS_ENREGISTREMENT = (PageRefusee, ValueError, KeyError, OSError)
 
@@ -222,6 +224,95 @@ class DialogueNouvellePage(QDialog):
             machine=self.champ_machine.currentText().strip() or None,
             tags=decouper_tags(self.champ_tags.text()),
             gabarit=self.champ_gabarit.currentData(),
+        )
+
+
+@dataclass(frozen=True)
+class DescriptionCopie:
+    """Ce que l'utilisateur choisit pour dupliquer une page."""
+
+    titre: str
+    date_mesure: datetime
+    auteur: str
+    avec_valeurs: bool
+
+
+class DialogueDuplication(QDialog):
+    """Demande ce qu'il faut copier. La date de mesure n'est jamais reprise de l'original."""
+
+    def __init__(
+        self, page: Page, responsable: str, parent: QWidget | None = None
+    ) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Dupliquer la page")
+        self.setMinimumWidth(520)
+        self.champ_titre = QLineEdit(f"{page.titre} (copie)")
+        self.champ_date = _creer_champ_date()
+        self.champ_date.setMinimumDateTime(_DATE_VIDE)
+        self.champ_date.setSpecialValueText("à renseigner")
+        self.champ_date.setDateTime(_DATE_VIDE)
+        self.bouton_maintenant = QPushButton("Maintenant")
+        self.bouton_maintenant.setAutoDefault(False)
+        self.bouton_maintenant.clicked.connect(
+            lambda: self.champ_date.setDateTime(QDateTime.currentDateTime())
+        )
+        ligne_date = QHBoxLayout()
+        ligne_date.addWidget(self.champ_date, stretch=1)
+        ligne_date.addWidget(self.bouton_maintenant)
+        self.champ_auteur = QLineEdit(responsable)
+        self.choix_complet = QRadioButton("Tout copier")
+        self.choix_complet.setChecked(True)
+        self.choix_sans_valeurs = QRadioButton("Copier sans les valeurs")
+        self.explication = QLabel("")
+        self.explication.setObjectName("discret")
+        self.explication.setWordWrap(True)
+
+        formulaire = QFormLayout()
+        formulaire.addRow("Titre", self.champ_titre)
+        formulaire.addRow("Date de mesure", ligne_date)
+        formulaire.addRow("Auteur", self.champ_auteur)
+        formulaire.addRow("Contenu", self.choix_complet)
+        formulaire.addRow("", self.choix_sans_valeurs)
+        formulaire.addRow("", self.explication)
+
+        boutons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        self.bouton_dupliquer = boutons.button(QDialogButtonBox.StandardButton.Ok)
+        self.bouton_dupliquer.setText("Dupliquer")
+        self.bouton_dupliquer.setObjectName("principal")
+        boutons.button(QDialogButtonBox.StandardButton.Cancel).setText("Annuler")
+        boutons.accepted.connect(self.accept)
+        boutons.rejected.connect(self.reject)
+        disposition = QVBoxLayout(self)
+        disposition.addLayout(formulaire)
+        disposition.addWidget(boutons)
+
+        self.champ_titre.textChanged.connect(self._actualiser)
+        self.champ_auteur.textChanged.connect(self._actualiser)
+        self.champ_date.dateTimeChanged.connect(self._actualiser)
+        self.choix_complet.toggled.connect(self._actualiser)
+        self._actualiser()
+
+    def _actualiser(self) -> None:
+        self.bouton_dupliquer.setEnabled(
+            bool(self.champ_titre.text().strip() and self.champ_auteur.text().strip())
+            and self.champ_date.dateTime() != _DATE_VIDE
+        )
+        self.explication.setText(
+            "Valeurs, calculs, graphes, photos et fichiers sont copiés."
+            if self.choix_complet.isChecked()
+            else "Le texte des notes, les noms, unités, colonnes, formules et réglages "
+            "sont gardés. Les valeurs, photos, fichiers et résultats ne le sont pas."
+        )
+
+    def description(self) -> DescriptionCopie:
+        """Renvoie les choix faits."""
+        return DescriptionCopie(
+            titre=self.champ_titre.text().strip(),
+            date_mesure=date_saisie_vers_mesure(self.champ_date.dateTime().toPython()),
+            auteur=self.champ_auteur.text().strip(),
+            avec_valeurs=self.choix_complet.isChecked(),
         )
 
 
@@ -388,6 +479,14 @@ class EspaceSaisie(QWidget):
             return dialogue.description()
         return None
 
+    def _decrire_copie(self, page: Page) -> DescriptionCopie | None:
+        dialogue = DialogueDuplication(
+            page, self.archive.configuration.responsable, self
+        )
+        if dialogue.exec() == QDialog.DialogCode.Accepted:
+            return dialogue.description()
+        return None
+
     def _choisir_gabarit(self) -> Gabarit | None:
         dialogue = DialogueGabarit(self.page, self.archive.gabarits(), self)
         if dialogue.exec() == QDialog.DialogCode.Accepted:
@@ -448,6 +547,28 @@ class EspaceSaisie(QWidget):
             return False
         self.page_modifiee.emit(page.id)
         self._charger(self.archive.lire_page(page.id))
+        return True
+
+    def demander_duplication(self, id_page: str) -> bool:
+        """Duplique une page selon les choix de l'utilisateur, puis ouvre la copie."""
+        if self.archive is None or not self.peut_quitter_la_page():
+            return False
+        try:
+            choix = self._decrire_copie(self.archive.lire_page(id_page))
+            if choix is None:
+                return False
+            copie = self.archive.dupliquer_page(
+                id_page,
+                choix.titre,
+                choix.date_mesure,
+                choix.auteur,
+                choix.avec_valeurs,
+            )
+        except _ERREURS_ENREGISTREMENT as erreur:
+            self.afficher_erreur(message_erreur(erreur))
+            return False
+        self.page_modifiee.emit(copie.id)
+        self._charger(self.archive.lire_page(copie.id))
         return True
 
     def _premiers_onglets(self, reference: str | None) -> list[Onglet]:
@@ -875,6 +996,9 @@ class EspaceSaisie(QWidget):
             "Une fois validée, cette page ne se modifiera plus que par une correction "
             "motivée. Valider ?"
         )
+        prevus = [nom for e in self.editeurs() for nom in e.prevus_sans_valeur()]
+        if prevus:
+            question = f"Restent sans valeur : {', '.join(prevus)}.\n\n{question}"
         if not self._confirmer("Valider la page", question):
             return False
         try:

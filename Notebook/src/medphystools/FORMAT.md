@@ -85,6 +85,10 @@ Une formule entre `$`, comme `$A_0 e^{-t}$`, est une équation, dessinée à l'a
 
 Le texte d'une note peut contenir des tags, comme `{{activite}}` ou `{{fit.T12}}`. Le fichier garde le tag, jamais la valeur : elle se calcule à l'affichage. `{{nom:valeur}}` donne la valeur sans incertitude, `{{nom:U}}` son incertitude élargie, `{{nom:unite}}` son unité. Entre les accolades, toute formule de calcul est permise.
 
+## Lignes et calculs prévus
+
+À partir du format 8 de la page, un onglet de type `scalaires` ou `calculs` peut garder dans `prevus` ce qu'une page dupliquée sans ses valeurs attend encore. Un scalaire prévu a une `nature` (`scalaire` ou `identifiant`), un `nom` et une `unite` facultative ; un calcul prévu, un `nom`, une `formule`, une `unite` et un `commentaire`. Ce ne sont pas des grandeurs : ils n'ont aucune valeur, et un élément prévu disparaît de `prevus` dès que la grandeur du même nom existe.
+
 ## Onglet de graphes
 
 Un onglet de type `graphes` nomme ses `indicateurs` et garde ses `reglages` : `tableau`, `mode` (`2d` ou `3d`), colonnes `x`, `y` (une ou plusieurs) et `z`, échelles `echelle_x`, `echelle_y`, `echelle_z` (`lineaire` ou `log`), `barres`, `relier`, `surface` et `courbes`, les ajustements à superposer. Le facteur k n'y figure pas : il se choisit à l'affichage. Sans réglages, les références de `grandeurs` désignent les colonnes à tracer.

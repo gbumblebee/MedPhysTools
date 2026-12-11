@@ -155,6 +155,10 @@ class EditeurOnglet(QWidget):
         """Les colonnes demandées par le gabarit et encore sans valeur."""
         return []
 
+    def prevus_sans_valeur(self) -> list[str]:
+        """Ce qu'une duplication sans les valeurs a préparé et qui reste à remplir."""
+        return []
+
     def tableaux_vides(self) -> list[str]:
         """Les tableaux de cet onglet décrits mais encore sans aucune ligne."""
         return []

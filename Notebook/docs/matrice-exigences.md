@@ -202,6 +202,15 @@ Un test vérifie que chaque test cité ici existe (`tests/test_scenario.py`). Le
 | Un graphe préparé se trace à la saisie, avec sa courbe | `tests/test_interface_gabarit.py::test_le_graphe_attend_ses_donnees_puis_se_trace_tout_seul` | Vérifié |
 | Une page validée ne se réajuste jamais seule | `tests/test_interface_gabarit.py::test_une_page_validee_ne_se_reajuste_jamais_toute_seule` | Vérifié |
 
+## Duplication d'une page
+
+| Exigence | Test | État |
+|---|---|---|
+| Une copie complète reprend tout, en brouillon | `tests/test_duplication.py::test_la_copie_complete_reprend_tout_et_redevient_un_brouillon` | Vérifié |
+| Sans les valeurs, seule l'organisation reste | `tests/test_duplication.py::test_sans_les_valeurs_seule_l_organisation_reste` | Vérifié |
+| Remplir la copie vide refait calculs et ajustement | `tests/test_duplication.py::test_remplir_la_copie_vide_refait_calculs_et_ajustement` | Vérifié |
+| Une pièce jointe altérée refuse la copie | `tests/test_duplication.py::test_une_piece_jointe_alteree_refuse_la_copie_sans_rien_laisser` | Vérifié |
+
 ## Modifications hors du logiciel et chemin d'une page
 
 | Exigence | Test | État |

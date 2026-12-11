@@ -217,6 +217,7 @@ class FenetrePrincipale(QMainWindow):
         self.espace_archive.reprise_effectuee.connect(self.espace_saisie.recharger)
         self.espace_archive.verification_terminee.connect(self._archive_verifiee)
         self.espace_archive.fiche.edition_demandee.connect(self._modifier_page)
+        self.espace_archive.duplication_demandee.connect(self._dupliquer_page)
         self.espace_archive.fiche.suppression_demandee.connect(self._supprimer_page)
         self.espace_archive.fiche.export_demande.connect(self.demander_export_page)
         self.espace_saisie.fiche_demandee.connect(self._voir_fiche)
@@ -313,6 +314,15 @@ class FenetrePrincipale(QMainWindow):
     def _modifier_page(self, id_page: str) -> None:
         """Ouvre dans l'espace Saisie la page choisie dans l'espace Archive."""
         if self.espace_saisie.isEnabled() and self.espace_saisie.ouvrir_page(id_page):
+            self.espaces.setCurrentWidget(self.espace_saisie)
+
+    def _dupliquer_page(self, id_page: str) -> None:
+        """Duplique une page choisie dans l'espace Archive, puis ouvre la copie."""
+        if not self.espace_saisie.isEnabled():
+            self.statusBar().showMessage(
+                "Vérification de l'archive en cours : dupliquer la page ensuite."
+            )
+        elif self.espace_saisie.demander_duplication(id_page):
             self.espaces.setCurrentWidget(self.espace_saisie)
 
     def _supprimer_page(self, id_page: str) -> None:

@@ -52,7 +52,14 @@ from medphystools.interface.import_personnalise import ImportPersonnalise
 from medphystools.interface.messages import message_erreur
 from medphystools.interface.onglets import EditeurOnglet, declarer_onglet
 from medphystools.interface.texte_en_grand import afficher_en_grand
-from medphystools.page import Identifiant, Onglet, OngletDonnees, Page, Scalaire
+from medphystools.page import (
+    Identifiant,
+    Onglet,
+    OngletScalaires,
+    Page,
+    Scalaire,
+    ScalairePrevu,
+)
 from medphystools.unites import sont_compatibles, verifier_unite
 
 _DATE_VIDE = QDateTime(1900, 1, 1, 0, 0, 0)
@@ -574,6 +581,8 @@ class LigneScalaire:
         self.horodatage_origine: datetime | None = None
         # Le nom et l'unité préparés par le gabarit : les garder ne constitue pas une saisie.
         self.modele_gabarit: tuple[str, str] | None = None
+        # La ligne vient d'une page dupliquée sans ses valeurs : elle survit même vide.
+        self.prevu: ScalairePrevu | None = None
 
         self.nature = QComboBox()
         self.nature.addItem("Nombre", "scalaire")
@@ -694,9 +703,12 @@ class LigneScalaire:
             and not self.commentaire.text().strip()
         )
 
-    def preparer(self, variable: VariableScalaire | VariableIdentifiant) -> None:
-        """Prépare la ligne d'une variable du gabarit : la valeur reste à saisir."""
-        unite = getattr(variable, "unite", "")
+    def preparer(
+        self, variable: VariableScalaire | VariableIdentifiant | ScalairePrevu
+    ) -> None:
+        """Prépare une ligne dont le nom et l'unité sont connus : la valeur reste à saisir."""
+        unite = getattr(variable, "unite", None) or ""
+        self.prevu = variable if isinstance(variable, ScalairePrevu) else None
         self.nature.setCurrentIndex(self.nature.findData(variable.nature))
         self.nom.setText(variable.nom)
         self.unite.setText(unite)
@@ -1021,6 +1033,10 @@ class EditeurScalaires(ImportPersonnalise, EditeurOnglet):
                 self._noms_possedes.append(grandeur.nom)
             else:
                 self._references_conservees.append(reference)
+        presents = {g.nom for g in self.page.mesures} if self.page else set()
+        for prevu in getattr(self.onglet, "prevus", ()):
+            if prevu.nom not in presents:
+                self.ajouter_ligne().preparer(prevu)
         if not self.lignes:
             self.ajouter_ligne()
 
@@ -1031,6 +1047,7 @@ class EditeurScalaires(ImportPersonnalise, EditeurOnglet):
         }
         if preremplir:
             presentes = {g.nom for g in self.page.mesures} if self.page else set()
+            presentes |= {ligne.prevu.nom for ligne in self.lignes if ligne.prevu}
             for variable in gabarit.variables:
                 if not isinstance(variable, (VariableScalaire, VariableIdentifiant)):
                     continue
@@ -1103,11 +1120,16 @@ class EditeurScalaires(ImportPersonnalise, EditeurOnglet):
         self.lignes.remove(ligne)
         self.ligne_modifiee()
 
+    def _retirer_lignes_vides(self, remplacees: set[str]) -> None:
+        """Retire les lignes vides, sauf celles qui attendent encore une autre valeur."""
+        for ligne in list(self.lignes):
+            attendue = ligne.prevu is not None and ligne.prevu.nom not in remplacees
+            if ligne.est_vide() and not attendue:
+                self.retirer_ligne(ligne)
+
     def ajouter_mesure(self, mesure: Scalaire) -> LigneScalaire:
         """Ajoute une mesure proposée par un autre onglet : elle reste à enregistrer."""
-        vides = [ligne for ligne in self.lignes if ligne.est_vide()]
-        for ligne in vides:
-            self.retirer_ligne(ligne)
+        self._retirer_lignes_vides({mesure.nom})
         ligne = self.ajouter_ligne(mesure)
         ligne.origine = None
         self.ligne_modifiee()
@@ -1142,8 +1164,7 @@ class EditeurScalaires(ImportPersonnalise, EditeurOnglet):
         s'affiche, mais ne s'enregistre pas. Sans incertitude, elle reçoit celle par défaut.
         """
         pris = set(noms_pris)
-        for ligne in [ligne for ligne in self.lignes if ligne.est_vide()]:
-            self.retirer_ligne(ligne)
+        self._retirer_lignes_vides({importee.nom for importee in valeurs})
         self._chargement = True
         for importee in valeurs:
             nom = nom_libre(importee.nom, pris)
@@ -1208,9 +1229,20 @@ class EditeurScalaires(ImportPersonnalise, EditeurOnglet):
         return self.onglet.model_copy(
             update={
                 "grandeurs": tuple(dict.fromkeys(noms))
-                + tuple(self._references_conservees)
+                + tuple(self._references_conservees),
+                # Une ligne encore incomplète reste prévue : fermer la page ne la perd pas.
+                "prevus": tuple(
+                    ligne.prevu
+                    for ligne in self.lignes
+                    if ligne.prevu is not None
+                    and ligne.prevu.nom not in noms
+                    and (ligne.est_vide() or ligne.erreur() is not None)
+                ),
             }
         )
+
+    def prevus_sans_valeur(self) -> list[str]:
+        return [p.nom for p in self.valeur().prevus]
 
     def erreurs(self) -> list[str]:
         resultat = [e for ligne in self.lignes if (e := ligne.erreur()) is not None]
@@ -1233,4 +1265,4 @@ class EditeurScalaires(ImportPersonnalise, EditeurOnglet):
         self._noms_possedes = [g.nom for g in self._grandeurs_par_ligne()]
 
 
-declarer_onglet("scalaires", "Scalaires", OngletDonnees, EditeurScalaires)
+declarer_onglet("scalaires", "Scalaires", OngletScalaires, EditeurScalaires)

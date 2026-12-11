@@ -11,7 +11,7 @@ from PySide6.QtWidgets import QMainWindow
 
 from medphystools import Archive
 from medphystools.export import SansImages, page_en_html
-from medphystools.interface.espace_archive import EspaceArchive
+from medphystools.interface.espace_archive import LIBELLE_DUPLIQUER, EspaceArchive
 from medphystools.interface.fenetre import FenetrePrincipale
 from medphystools.page import ColonneNumerique, Page, Scalaire, Tableau
 
@@ -313,8 +313,12 @@ def test_le_menu_d_une_page_copie_son_chemin(espace, arc, qtbot):
     qtbot.addWidget(fenetre)
     fenetre.setCentralWidget(espace)
     menu = espace.creer_menu_page(ID_PAGE)
-    assert [a.text() for a in menu.actions()] == ["Copier le chemin d'accès"]
-    menu.actions()[0].trigger()
+    assert [a.text() for a in menu.actions()] == [
+        LIBELLE_DUPLIQUER,
+        "",  # Séparateur.
+        "Copier le chemin d'accès",
+    ]
+    menu.actions()[-1].trigger()
     copie = QGuiApplication.clipboard().text()
     assert copie == str((arc.racine / "pages" / ID_PAGE).resolve())
     assert os.path.isabs(copie)

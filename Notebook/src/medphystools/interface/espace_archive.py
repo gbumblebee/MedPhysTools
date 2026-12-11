@@ -54,6 +54,7 @@ from medphystools.interface.pieces import ajouter_chemin
 from medphystools.interface.ramasse_miettes import assurer_ramasse_miettes_principal
 from medphystools.page import Page
 
+LIBELLE_DUPLIQUER = "Dupliquer la page…"
 _DELAI_FRAPPE_MS = 250
 _DATE_VIDE = QDate(1900, 1, 1)
 _COLONNES = ("Date", "Titre", "Machine", "Statut", "Auteur")
@@ -357,6 +358,7 @@ class EspaceArchive(QWidget):
     recherche_terminee = Signal()
     verification_terminee = Signal()
     reprise_effectuee = Signal()
+    duplication_demandee = Signal(str)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -731,6 +733,12 @@ class EspaceArchive(QWidget):
     def creer_menu_page(self, id_page: str) -> QMenu:
         """Le menu du clic droit sur une page de la liste."""
         menu = QMenu(self.liste)
+        # Le dialogue s'ouvre une fois le menu refermé.
+        menu.addAction(LIBELLE_DUPLIQUER).triggered.connect(
+            lambda: QTimer.singleShot(
+                0, lambda: self.duplication_demandee.emit(id_page)
+            )
+        )
         ajouter_chemin(menu, self.archive.emplacement_page(id_page), self)
         return menu
 

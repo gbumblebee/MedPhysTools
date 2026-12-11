@@ -46,7 +46,7 @@ from medphystools.unites import (
     verifier_unite,
 )
 
-VERSION_SCHEMA = 7
+VERSION_SCHEMA = 8
 MOTIF_ID_PAGE = r"^\d{4}-\d{2}-\d{2}_[a-z0-9]+(-[a-z0-9]+)*_\d{4,}$"
 # Format : site.service.modalite.fabricant-modele.numero-serie
 MOTIF_MACHINE = r"^[^.\s]+\.[^.\s]+\.[^.\s]+\.[^.\s]+-[^.\s]+\.[^.\s]+$"
@@ -710,6 +710,35 @@ class OngletDonnees(Onglet):
         return list(self.grandeurs)
 
 
+class ScalairePrevu(_Modele):
+    """Une ligne à remplir, dans une page dupliquée sans ses valeurs."""
+
+    nature: Literal["scalaire", "identifiant"]
+    nom: Nom
+    unite: Unite | None = None
+
+
+class OngletScalaires(OngletDonnees):
+    """Un onglet de scalaires. `prevus` garde les lignes qui attendent leur valeur."""
+
+    prevus: tuple[ScalairePrevu, ...] = ()
+
+
+class CalculPrevu(_Modele):
+    """Un calcul qui attend les valeurs dont il dépend."""
+
+    nom: Nom
+    formule: str = Field(min_length=1)
+    unite: Unite
+    commentaire: str = ""
+
+
+class OngletCalculs(OngletDonnees):
+    """Un onglet de calculs. `prevus` garde les formules sans résultat pour l'instant."""
+
+    prevus: tuple[CalculPrevu, ...] = ()
+
+
 class ReglagesGraphe(_Modele):
     """Ce qu'un onglet de graphes trace. Le facteur k n'en fait pas partie : il s'affiche.
 
@@ -901,7 +930,8 @@ def retirer_type_onglet(nom_type: str) -> None:
 
 
 enregistrer_type_onglet("notes", OngletNotes)
-enregistrer_type_onglet("scalaires", OngletDonnees)
+enregistrer_type_onglet("scalaires", OngletScalaires)
+enregistrer_type_onglet("calculs", OngletCalculs)
 enregistrer_type_onglet("tableau", OngletDonnees)
 enregistrer_type_onglet("fichiers", OngletDonnees)
 enregistrer_type_onglet("dicom", OngletDicom)
