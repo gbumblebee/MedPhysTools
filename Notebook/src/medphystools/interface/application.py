@@ -37,7 +37,8 @@ def main() -> int:
     fenetre = FenetrePrincipale()
     arguments = application.arguments()[1:]
     if arguments:
-        fenetre.ouvrir_archive(arguments[0])
+        # PowerShell ne remplace pas `~` par le dossier personnel : on le fait ici.
+        fenetre.ouvrir_archive(str(Path(arguments[0]).expanduser()))
     else:
         fenetre.ouvrir_derniere_archive()
     fenetre.showMaximized()

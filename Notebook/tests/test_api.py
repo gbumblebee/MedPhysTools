@@ -320,6 +320,7 @@ def test_fichier_altere_signale(arc, p):
 
 def test_lister_les_fichiers_sans_les_lire(arc, p):
     chemin = p.fichiers["serie_ct"]
+    chemin.chmod(0o644)  # Sous Windows, un fichier en lecture seule ne se supprime pas.
     chemin.unlink()
     assert list(p.fichiers) == ["serie_ct"]
     assert len(p.fichiers) == 1

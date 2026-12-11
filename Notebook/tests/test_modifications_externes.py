@@ -11,6 +11,7 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QMainWindow
 
 from medphystools import Archive
+from medphystools.disque import chemin_affichable
 from medphystools.export import SansImages, page_en_html
 from medphystools.interface.espace_archive import LIBELLE_DUPLIQUER, EspaceArchive
 from medphystools.interface.fenetre import FenetrePrincipale
@@ -364,7 +365,7 @@ def test_le_menu_d_une_page_copie_son_chemin(espace, arc, qtbot):
     ]
     menu.actions()[-1].trigger()
     copie = QGuiApplication.clipboard().text()
-    assert copie == str((arc.racine / "pages" / ID_PAGE).resolve())
+    assert copie == chemin_affichable((arc.racine / "pages" / ID_PAGE).resolve())
     assert os.path.isabs(copie)
     assert os.path.isfile(os.path.join(copie, "page.json"))
     assert fenetre.statusBar().currentMessage() == f"Chemin copié : {copie}"

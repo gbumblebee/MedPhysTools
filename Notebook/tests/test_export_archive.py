@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QMessageBox
 
 from medphystools import Archive
 from medphystools.dicom import importer_series
+from medphystools.disque import chemin_affichable
 from medphystools.export import (
     LARGEUR_UTILE,
     EstimationExport,
@@ -390,7 +391,7 @@ def test_une_copie_liste_ses_identifiants_et_son_chemin(arc, tmp_path):
     fichier = resultat.fichiers[0]
     assert fichier.dicom.study_instance_uid in pieces
     assert fichier.dicom.series_instance_uid in pieces
-    assert str(arc.emplacement_fichier(fichier)) in pieces
+    assert chemin_affichable(arc.emplacement_fichier(fichier)) in pieces
     assert "DUPONT" not in html
     chemin = tmp_path / "c.pdf"
     assert exporter_pdf(arc, [identifiant], chemin)

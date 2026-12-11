@@ -699,6 +699,9 @@ def test_un_lanceur_unix_est_executable_avec_des_fins_lf(nom):
     assert f"*{chemin.suffix} text eol=lf" in attributs
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="lanceur pour Linux ou Mac, écrit en sh"
+)
 def test_le_lanceur_linux_vise_le_python_et_le_logo_du_dossier(tmp_path):
     subprocess.run(
         ["sh", str(RACINE / "lanceurs" / "linux" / "installer_lanceur.sh")],
@@ -716,6 +719,9 @@ def test_le_lanceur_linux_vise_le_python_et_le_logo_du_dossier(tmp_path):
     assert lignes["StartupWMClass"] == "medphysnotebook"
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="lanceur pour Linux ou Mac, écrit en sh"
+)
 def test_l_application_mac_a_son_logo_et_lance_le_python_du_dossier(tmp_path):
     subprocess.run(
         ["sh", str(RACINE / "lanceurs" / "mac" / "installer_application.command")],

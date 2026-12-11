@@ -304,8 +304,10 @@ class Archive:
         L'archive est préparée dans un dossier temporaire puis renommée : une création
         interrompue ne laisse donc pas d'archive à moitié construite.
         """
+        # Le nom est vérifié avant `chemin_long` : sous Windows, celui-ci retirerait sans
+        # rien dire un point ou une espace finale.
+        verifier_nom_windows(Path(chemin).name)
         racine = chemin_long(chemin)
-        verifier_nom_windows(racine.name)
         if racine.exists():
             raise FileExistsError(f"« {chemin_affichable(racine)} » existe déjà.")
 

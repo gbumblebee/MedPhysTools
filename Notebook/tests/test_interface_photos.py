@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QDialog
 
 from medphystools import Archive
 from medphystools.depot import Depot
+from medphystools.disque import chemin_affichable
 from medphystools.interface import photos
 from medphystools.interface.espace_saisie import DescriptionPage, EspaceSaisie
 from medphystools.interface.fiche_page import FichePage
@@ -669,9 +670,8 @@ def test_un_lien_en_reference_laisse_le_fichier_a_sa_place(
     grandeur = relue(espace).grandeur("Export_constructeur")
     assert grandeur.stockage.mode == "reference_fichier"
     assert grandeur.stockage.chemin == str(export)
-    assert (
-        espace.archive.chemin_fichier(espace.page.id, "Export_constructeur") == export
-    )
+    chemin = espace.archive.chemin_fichier(espace.page.id, "Export_constructeur")
+    assert chemin_affichable(chemin) == str(export)
     assert not list((espace.archive.racine / "objets").rglob("*.txt"))
 
 
@@ -810,9 +810,11 @@ def test_ouvrir_le_fichier_choisi(espace, fichiers, export, monkeypatch):
     fichiers.ouvrir_selection()
     fichiers.table.setCurrentCell(1, 0)
     fichiers.ouvrir_selection()
-    assert ouverts == [
-        export,
-        fichier_de_la_page(espace, "pieces_jointes/Export constructeur.txt"),
+    assert [chemin_affichable(c) for c in ouverts] == [
+        str(export),
+        chemin_affichable(
+            fichier_de_la_page(espace, "pieces_jointes/Export constructeur.txt")
+        ),
     ]
 
 

@@ -26,6 +26,10 @@ TOKYO = "Asia/Tokyo"
 @pytest.fixture
 def fuseau(monkeypatch):
     """Place cet ordinateur dans un fuseau, sans dépendre de celui de la machine de test."""
+    if not hasattr(time, "tzset"):
+        pytest.skip(
+            "Windows ne permet pas de changer le fuseau d'un processus en cours"
+        )
 
     def choisir(nom: str) -> None:
         monkeypatch.setenv("TZ", nom)

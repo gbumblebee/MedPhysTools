@@ -45,6 +45,12 @@ def empreinte_fichier(chemin: Path) -> str:
                 calcul.update(bloc)
     except (FileNotFoundError, NotADirectoryError, IsADirectoryError) as erreur:
         raise FichierManquant(f"Fichier introuvable : « {chemin} ».") from erreur
+    except PermissionError as erreur:
+        # Windows refuse d'ouvrir un dossier avec un accès refusé, là où Linux dit
+        # « c'est un dossier » : dans les deux cas, le fichier attendu n'est pas là.
+        if os.path.isdir(chemin):
+            raise FichierManquant(f"Fichier introuvable : « {chemin} ».") from erreur
+        raise
     return calcul.hexdigest()
 
 

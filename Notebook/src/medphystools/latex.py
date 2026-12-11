@@ -45,6 +45,7 @@ import numpy as np
 import pandas as pd
 
 from medphystools.dates import afficher_date
+from medphystools.disque import chemin_affichable
 from medphystools.incertitudes import etablir_budget
 from medphystools.lecture import MesureLue, PageLue
 from medphystools.page import GrandeurDerivee, Indicateur, Scalaire, Tableau
@@ -567,8 +568,13 @@ class RapportLatex:
         absolu = Path(chemin)
         if not absolu.is_absolute():
             absolu = self.racine / absolu
-        absolu = absolu.resolve()
-        relatif = os.path.relpath(absolu, self.racine)
+        # Sans le préfixe `\\?\` des chemins longs, que LaTeX ne connaît pas.
+        absolu = Path(chemin_affichable(absolu.resolve()))
+        try:
+            relatif = os.path.relpath(absolu, self.racine)
+        except ValueError:
+            # Sous Windows, une figure sur un autre lecteur n'a pas de chemin relatif.
+            relatif = str(absolu)
         nom = absolu.name.lower()
         extension = "pdf_tex" if nom.endswith(".pdf_tex") else absolu.suffix.lower()[1:]
         self._ranger(
@@ -711,7 +717,11 @@ class RapportLatex:
             Path(dossier_rapport).resolve() if dossier_rapport else destination.parent
         )
         traitement = self._traitement()
-        racine = _chemin_latex(os.path.relpath(self.racine, dossier))
+        try:
+            racine = _chemin_latex(os.path.relpath(self.racine, dossier))
+        except ValueError:
+            # Sous Windows, un rapport sur un autre lecteur garde le chemin absolu.
+            racine = _chemin_latex(self.racine)
         commandes = resources.files("medphystools").joinpath(
             "ressources/commandes_latex.tex"
         )

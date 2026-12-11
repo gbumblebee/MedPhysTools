@@ -70,7 +70,7 @@ def git(arc, *arguments):
     return subprocess.run(
         ["git", "-C", str(arc.racine), *arguments],
         capture_output=True,
-        text=True,
+        encoding="utf-8",
         check=True,
     ).stdout
 
@@ -575,3 +575,20 @@ def test_l_historique_en_memoire_supporte_plusieurs_fils(arc):
         fil.join()
     assert len(resultats) == 8
     assert all(r == resultats[0] for r in resultats)
+
+
+def test_deux_depots_sur_la_meme_archive_partagent_leur_verrou(arc):
+    """Sous Windows, un commit échoue si un autre fil lit le dépôt au même moment."""
+    assert Depot(arc.racine)._acces is Depot(arc.racine)._acces
+
+
+def test_un_hook_git_de_l_archive_n_est_jamais_lance(arc):
+    """Une archive copiée d'ailleurs ne doit pas pouvoir exécuter de code."""
+    temoin = arc.racine.parent / "hook_lance"
+    for nom in ("pre-commit", "post-commit"):
+        hook = arc.racine / ".git" / "hooks" / nom
+        hook.parent.mkdir(exist_ok=True)
+        hook.write_text(f"#!/bin/sh\ntouch '{temoin.as_posix()}'\n", encoding="utf-8")
+        hook.chmod(0o755)
+    arc.creer_page(page(scalaire()))
+    assert not temoin.exists()

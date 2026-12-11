@@ -5,6 +5,7 @@ import os
 import shutil
 import stat
 import subprocess
+import sys
 from datetime import date, datetime, timedelta, timezone
 
 import pandas as pd
@@ -13,7 +14,7 @@ from pydantic import ValidationError
 
 from medphystools.archive import Archive, PageRefusee
 from medphystools.depot import Depot
-from medphystools.disque import NomInvalide
+from medphystools.disque import NomInvalide, chemin_affichable
 from medphystools.fichiers import (
     FichierAltere,
     FichierManquant,
@@ -204,7 +205,9 @@ def test_une_copie_alteree_est_signalee_sans_rien_ecrire(page_avec_copie):
 
 
 def test_une_copie_manquante_est_signalee_sans_rien_ecrire(page_avec_copie):
-    fichiers_dans_le_magasin(page_avec_copie)[0].unlink()
+    objet = fichiers_dans_le_magasin(page_avec_copie)[0]
+    objet.chmod(stat.S_IWUSR | stat.S_IRUSR)  # Sous Windows, la lecture seule bloque.
+    objet.unlink()
     avant = etat_de_l_archive(page_avec_copie)
     with pytest.raises(FichierManquant):
         page_avec_copie.chemin_fichier(ID_PAGE, "serie_ct")
@@ -222,7 +225,8 @@ def test_une_reference_ne_copie_rien(page_avec_reference, source):
 
 
 def test_acceder_a_une_reference_intacte(page_avec_reference, source):
-    assert page_avec_reference.chemin_fichier(ID_PAGE, "serie_ct") == source
+    chemin = page_avec_reference.chemin_fichier(ID_PAGE, "serie_ct")
+    assert chemin_affichable(chemin) == str(source)
 
 
 def test_une_reference_alteree_est_signalee_sans_rien_ecrire(
@@ -297,7 +301,8 @@ def test_le_remplacement_d_un_fichier_lourd_est_trace(page_avec_reference, sourc
         ID_PAGE, "serie_ct", "Acquisition refaite"
     )
     assert relue.grandeur("serie_ct").stockage.empreinte == nouvelle
-    assert page_avec_reference.chemin_fichier(ID_PAGE, "serie_ct") == source
+    chemin = page_avec_reference.chemin_fichier(ID_PAGE, "serie_ct")
+    assert chemin_affichable(chemin) == str(source)
 
     message = dernier_message(page_avec_reference)
     assert f"mesures.serie_ct.stockage.empreinte : {ancienne} -> {nouvelle}" in message
@@ -794,11 +799,18 @@ def ecrire(chemin, contenu):
 
 
 def test_joindre_deux_fichiers_de_meme_nom_garde_les_deux(arc, page_vide, tmp_path):
-    (tmp_path / "a").mkdir()
-    (tmp_path / "b").mkdir()
-    premier = arc.joindre_fichier(page_vide.id, ecrire(tmp_path / "a/i.png", b"un"))
-    second = arc.joindre_fichier(page_vide.id, ecrire(tmp_path / "b/i.png", b"deux"))
-    troisieme = arc.joindre_fichier(page_vide.id, ecrire(tmp_path / "b/j.tar", b"3"))
+    # Pas « a » : Windows ne distingue pas les majuscules, et l'archive s'appelle « A ».
+    (tmp_path / "source1").mkdir()
+    (tmp_path / "source2").mkdir()
+    premier = arc.joindre_fichier(
+        page_vide.id, ecrire(tmp_path / "source1/i.png", b"un")
+    )
+    second = arc.joindre_fichier(
+        page_vide.id, ecrire(tmp_path / "source2/i.png", b"deux")
+    )
+    troisieme = arc.joindre_fichier(
+        page_vide.id, ecrire(tmp_path / "source2/j.tar", b"3")
+    )
     assert premier.chemin == "pieces_jointes/i.png"
     assert second.chemin == "pieces_jointes/i_2.png"
     assert troisieme.chemin == "pieces_jointes/j.tar"
@@ -818,6 +830,9 @@ def test_joindre_deux_fois_le_meme_fichier_ne_le_copie_qu_une_fois(
     assert sorted(f.name for f in dossier.iterdir()) == ["i.png"]
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="un tel fichier ne peut pas exister sous Windows"
+)
 def test_joindre_un_nom_invalide_sous_windows_est_refuse(arc, page_vide, tmp_path):
     with pytest.raises(NomInvalide):
         arc.joindre_fichier(page_vide.id, ecrire(tmp_path / "a:b.png", b"x"))

@@ -13,6 +13,7 @@ from PySide6.QtGui import QGuiApplication, QImage
 from PySide6.QtWidgets import QMainWindow, QTableWidget, QWidget
 
 from medphystools import Archive
+from medphystools.disque import chemin_affichable
 from medphystools.interface.espace_saisie import DescriptionPage, EspaceSaisie
 from medphystools.interface.fiche_page import FichePage
 from medphystools.interface.onglet_dicom import EditeurDicom
@@ -118,7 +119,7 @@ def document(tmp_path) -> Path:
 
 def dans_la_page(espace, nom: str) -> str:
     dossier = espace.archive.emplacement_page(espace.page.id)
-    return str((dossier / "pieces_jointes" / nom).resolve())
+    return chemin_affichable((dossier / "pieces_jointes" / nom).resolve())
 
 
 def importer_dicom(qtbot, editeur: EditeurDicom, tmp_path: Path) -> None:
@@ -144,7 +145,7 @@ def test_un_fichier_brut_en_copie_donne_son_chemin_dans_le_magasin(
 ):
     fichiers._ajouter_lien(document, copie=True)
     copie = copier_ligne(menus, fichiers.table, 0, LIBELLE_CHEMIN)
-    objets = (espace.archive.racine / "objets").resolve()
+    objets = Path(chemin_affichable((espace.archive.racine / "objets").resolve()))
     assert Path(copie).is_relative_to(objets)
     assert Path(copie).read_text(encoding="utf-8") == "12.5"
 
@@ -320,7 +321,7 @@ def test_une_serie_de_l_onglet_dicom_donne_son_zip(
 ):
     importer_dicom(qtbot, dicom, tmp_path)
     copie = copier_ligne(menus, dicom.table, 0, LIBELLE_CHEMIN_SERIE)
-    objets = (espace.archive.racine / "objets").resolve()
+    objets = Path(chemin_affichable((espace.archive.racine / "objets").resolve()))
     assert Path(copie).is_relative_to(objets)
     assert zipfile.is_zipfile(copie)
     assert fenetre.statusBar().currentMessage() == f"Chemin copié : {copie}"
@@ -382,7 +383,8 @@ def test_le_chemin_d_une_serie_ne_contient_que_son_empreinte(
     """Le chemin copié peut circuler : il ne doit rien révéler de la série d'origine."""
     importer_dicom(qtbot, dicom, tmp_path)
     copie = copier_ligne(menus, dicom.table, 0, LIBELLE_CHEMIN_SERIE)
-    relatif = Path(copie).relative_to(espace.archive.racine.resolve())
+    racine = Path(chemin_affichable(espace.archive.racine.resolve()))
+    relatif = Path(copie).relative_to(racine)
     assert relatif.parts[0] == "objets"
     assert "".join(relatif.parts[1:]) == dicom.liens[0].fichier.stockage.empreinte
 

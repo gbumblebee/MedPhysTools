@@ -149,7 +149,7 @@ def source(espace, arc, tmp_path):
 def contenu(arc, page):
     dossier = arc.emplacement_page(page.id)
     return {
-        str(f.relative_to(dossier)): f.read_bytes()
+        f.relative_to(dossier).as_posix(): f.read_bytes()
         for f in dossier.rglob("*")
         if f.is_file()
     }

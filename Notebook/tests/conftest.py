@@ -2,12 +2,19 @@
 
 import gc
 import os
+import sys
 import tempfile
 
 import pytest
 from menus_reels import Menus
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+if sys.platform == "win32":
+    # Sous Windows, la plateforme sans écran ne trouve pas les polices du système et en
+    # prend une de secours, deux fois plus large : les tailles mesurées seraient fausses.
+    os.environ.setdefault(
+        "QT_QPA_FONTDIR", os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")
+    )
 # Les tests ne doivent jamais toucher aux préférences réelles de l'utilisateur.
 os.environ["MEDPHYSNOTEBOOK_CONFIG"] = tempfile.mkdtemp(prefix="medphysnotebook-tests-")
 
