@@ -44,6 +44,7 @@ from medphystools.edition import (
 )
 from medphystools.gabarit import (
     AjustementPrevu,
+    DicomPrevu,
     Ecart,
     Gabarit,
     GraphePrevu,
@@ -637,8 +638,18 @@ class EspaceSaisie(QWidget):
         for variable in variables:
             if isinstance(variable, VariableTableau):
                 ajouter("tableau", variable.nom)
-        if any(isinstance(v, VariableFichier) for v in variables):
+        # Une série DICOM attendue a sa place dans son onglet DICOM, pas dans les fichiers.
+        series = {
+            a.nom
+            for prevu in gabarit.onglets
+            if isinstance(prevu, DicomPrevu)
+            for a in prevu.attendus
+        }
+        if any(
+            isinstance(v, VariableFichier) and v.nom not in series for v in variables
+        ):
             ajouter("fichiers")
+        ajouter_prevus(DicomPrevu)
         ajouter_prevus(AjustementPrevu)
         ajouter_prevus(GraphePrevu)
         return onglets
@@ -910,7 +921,10 @@ class EspaceSaisie(QWidget):
         incompletes = self.saisies_incompletes()
         for editeur in self.editeurs():
             editeur.noter_saisies_incompletes(incompletes)
-            self.onglets.noter_alerte(editeur, bool(editeur.erreurs()))
+            # Le point d'alerte : une saisie à corriger, ou ce qui attend encore sa valeur.
+            self.onglets.noter_alerte(
+                editeur, bool(editeur.erreurs() or editeur.prevus_sans_valeur())
+            )
         self.bouton_valider.setVisible(brouillon)
         self.bouton_corriger.setVisible(not brouillon)
         # Annuler n'apparaît que s'il y a quelque chose à annuler.

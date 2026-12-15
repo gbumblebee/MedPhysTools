@@ -67,6 +67,7 @@ from medphystools.interface.ramasse_miettes import assurer_ramasse_miettes_princ
 from medphystools.interface.texte_en_grand import afficher_en_grand_colonne
 from medphystools.page import (
     Copie,
+    DicomAttendu,
     Fichier,
     MesuresDicom,
     Onglet,
@@ -101,6 +102,7 @@ _NOM, _MODALITE, _FICHIERS, _TRAITEMENT, _ETAT, _PACS, _COMMENTAIRE = range(7)
 _REFERENCE = "reference"
 _AUTOMATIQUE = "automatique"
 _AUCUNE = "aucune"
+AUCUN_DICOM = "Aucun DICOM associé"
 _STATISTIQUES_ROI = ("moyenne", "ecart_type", "minimum", "maximum")
 # Ce que le registre d'unités ne connaît pas : un comptage, un SUV, une valeur sans unité.
 _UNITES_REMPLACEES = {"coups": "1", "": "1", "SUV (g/mL)": "g/mL"}
@@ -464,6 +466,9 @@ class EditeurDicom(EditeurOnglet):
         self.liens: list[LienFichier] = []
         self._possedees: list[str] = []
         self._conservees: list[str] = []
+        # Les séries à joindre, listées après les séries présentes.
+        self.attendus: list[DicomAttendu] = []
+        self._emplacement_vise: str | None = None
         # Les mesures du visualiseur, par repère (voir `cle_mesures`).
         self._mesures: dict[str, MesuresDicom] = {}
         self._remplissage = False
@@ -576,6 +581,7 @@ class EditeurDicom(EditeurOnglet):
                 self._possedees.append(grandeur.nom)
             else:
                 self._conservees.append(reference)
+        self.attendus = list(getattr(self.onglet, "attendus", ()))
         self._lire_mesures(getattr(self.onglet, "mesures", ()))
         self._remplir()
         self._remplir_superpositions()
@@ -632,8 +638,12 @@ class EditeurDicom(EditeurOnglet):
             update={
                 "grandeurs": noms + tuple(self._conservees),
                 "mesures": self._mesures_a_garder(),
+                "attendus": tuple(self.attendus),
             }
         )
+
+    def prevus_sans_valeur(self) -> list[str]:
+        return [f"{a.nom} (série DICOM)" for a in self.attendus]
 
     def enregistre(self, page: Page) -> None:
         super().enregistre(page)
@@ -733,10 +743,39 @@ class EditeurDicom(EditeurOnglet):
             )
         return ("", "", "Autre fichier")
 
+    def _attendu_de(self, rang: int) -> DicomAttendu | None:
+        """L'emplacement montré à ce rang de la table, s'il en est un."""
+        rang -= len(self.liens)
+        return self.attendus[rang] if 0 <= rang < len(self.attendus) else None
+
+    def _remplir_attendus(self) -> None:
+        """Les séries à joindre, après les autres : en couleur d'alerte, sans fichier."""
+        for rang, attendu in enumerate(self.attendus, start=len(self.liens)):
+            aide = (
+                "Série attendue, à importer : sélectionner cette ligne puis importer. "
+                "La série importée prend son nom et son commentaire."
+            )
+            for colonne, texte in (
+                (_NOM, attendu.nom),
+                (_MODALITE, attendu.modalite),
+                (_FICHIERS, "—"),
+                (_TRAITEMENT, AUCUN_DICOM),
+                (_ETAT, "attendue"),
+                (_PACS, ""),
+            ):
+                element = self._element(texte)
+                element.setToolTip(aide)
+                if colonne in (_TRAITEMENT, _ETAT):
+                    element.setForeground(QColor(theme.ALERTE))
+                self.table.setItem(rang, colonne, element)
+            self.table.setItem(
+                rang, _COMMENTAIRE, self._element(attendu.commentaire, True)
+            )
+
     def _remplir(self) -> None:
         rang_choisi = self.table.currentRow()
         self._remplissage = True
-        self.table.setRowCount(len(self.liens))
+        self.table.setRowCount(len(self.liens) + len(self.attendus))
         for rang, lien in enumerate(self.liens):
             modalite, nombre, traitement = self._decrire(lien.fichier)
             self.table.setItem(rang, _NOM, self._element(lien.nom, True))
@@ -751,7 +790,8 @@ class EditeurDicom(EditeurOnglet):
             self.table.setItem(
                 rang, _COMMENTAIRE, self._element(lien.commentaire, True)
             )
-        if 0 <= rang_choisi < len(self.liens):
+        self._remplir_attendus()
+        if 0 <= rang_choisi < self.table.rowCount():
             self.table.selectRow(rang_choisi)
         self._remplissage = False
         self.table.resizeColumnsToContents()
@@ -759,12 +799,21 @@ class EditeurDicom(EditeurOnglet):
     def _completer_menu(self, menu: QMenu, position: QPoint) -> None:
         """Le clic droit propose de copier le chemin et les identifiants de sa série."""
         element = self.table.itemAt(position)
-        if element is not None:
+        if element is not None and element.row() < len(self.liens):
             fichier = self.liens[element.row()].fichier
             ajouter_chemin_fichier(menu, self.archive, fichier, self.table)
 
     def _cellule_changee(self, element: QTableWidgetItem) -> None:
         if self._remplissage:
+            return
+        attendu = self._attendu_de(element.row())
+        if attendu is not None:
+            if element.column() == _COMMENTAIRE:
+                rang = self.attendus.index(attendu)
+                self.attendus[rang] = attendu.model_copy(
+                    update={"commentaire": element.text()}
+                )
+                self.modifie.emit()
             return
         lien = self.liens[element.row()]
         if element.column() == _NOM:
@@ -1034,7 +1083,7 @@ class EditeurDicom(EditeurOnglet):
 
     def _noms_pris(self) -> list[str]:
         page = [g.nom for g in self.page.mesures] if self.page is not None else []
-        return page + [lien.nom for lien in self.liens]
+        return page + [lien.nom for lien in self.liens] + [a.nom for a in self.attendus]
 
     def importer(self, chemins: Sequence[str | Path]) -> None:
         """Lance l'import des fichiers choisis, selon le mode en vigueur."""
@@ -1047,6 +1096,8 @@ class EditeurDicom(EditeurOnglet):
             if noeud is None:
                 return
         self._signaler("")
+        attendu = self._attendu_de(self.table.currentRow())
+        self._emplacement_vise = attendu.nom if attendu is not None else None
         self._occuper(True)
         self._generation_import += 1
         generation = self._generation_import
@@ -1132,11 +1183,22 @@ class EditeurDicom(EditeurOnglet):
             return
         self._occuper(False)
         premier = len(self.liens)
+        places = []
         for fichier in resultat.fichiers:
+            attendu = self._emplacement_pour(fichier)
+            if attendu is None:
+                nom, commentaire = fichier.nom, ""
+            else:
+                self.attendus.remove(attendu)
+                nom, commentaire = attendu.nom, attendu.commentaire
+                places.append(nom)
             self.liens.append(
-                LienFichier(fichier, fichier.nom, "", self._etat_connu(fichier))
+                LienFichier(fichier, nom, commentaire, self._etat_connu(fichier))
             )
+        self._emplacement_vise = None
         messages = list(resultat.avertissements)
+        if places:
+            messages.insert(0, f"Série(s) attendue(s) jointe(s) : {', '.join(places)}.")
         for fichier in resultat.fichiers:
             if fichier.dicom is not None:
                 messages.extend(fichier.dicom.avertissements)
@@ -1150,6 +1212,21 @@ class EditeurDicom(EditeurOnglet):
         self._verifier_en_arriere_plan(resultat.fichiers)
         if resultat.fichiers:
             self.table.selectRow(premier)
+
+    def _emplacement_pour(self, fichier: Fichier) -> DicomAttendu | None:
+        """L'emplacement qu'une série importée vient remplir, s'il y en a un.
+
+        D'abord celui qui était choisi dans la table au moment d'importer ; sinon, le premier
+        qui attend la même modalité. Une série sans emplacement s'ajoute simplement.
+        """
+        vise = next((a for a in self.attendus if a.nom == self._emplacement_vise), None)
+        if vise is not None:
+            self._emplacement_vise = None
+            return vise
+        modalite = fichier.dicom.modalite if fichier.dicom is not None else ""
+        if not modalite:
+            return None
+        return next((a for a in self.attendus if a.modalite == modalite), None)
 
     # --- Grande fenêtre --------------------------------------------------------------------
 
@@ -1182,6 +1259,13 @@ class EditeurDicom(EditeurOnglet):
     def demander_retrait(self) -> None:
         """Retire de la page la série choisie, sans effacer le fichier lui-même."""
         rang = self.table.currentRow()
+        attendu = self._attendu_de(rang)
+        if attendu is not None:
+            if self._confirmer_retrait(attendu.nom):
+                self.attendus.remove(attendu)
+                self._remplir()
+                self.modifie.emit()
+            return
         if not 0 <= rang < len(self.liens):
             return
         if self._confirmer_retrait(self.liens[rang].nom):

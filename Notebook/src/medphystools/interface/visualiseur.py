@@ -55,6 +55,7 @@ from PySide6.QtWidgets import (
     QTableWidgetItem,
     QTabWidget,
     QToolButton,
+    QToolTip,
     QVBoxLayout,
     QWidget,
 )
@@ -73,9 +74,11 @@ from medphystools.outils_image import (
     Superposition,
     VueCapturee,
     capturer_coupe,
+    capturer_rendu_3d,
     couleurs_superposees,
     coupe_de_masque,
     ecrire_svg,
+    ecrire_svg_vues,
     meme_repere,
     niveaux_gris,
     pixel_du_point,
@@ -1112,6 +1115,14 @@ class VisualiseurVolume(QWidget):
                 barre_outils.addSpacing(8)
         self.boutons_outils["naviguer"].setChecked(True)
         barre_outils.addStretch()
+        self.bouton_capture = QToolButton()
+        self.bouton_capture.setText("Capture SVG")
+        self.bouton_capture.setToolTip(
+            "Capture les 4 vues en une image SVG, avec ROI, profils et annotations "
+            "modifiables. Ouvert depuis une page, la capture rejoint ses notes."
+        )
+        self.bouton_capture.clicked.connect(self.demander_capture)
+        barre_outils.addWidget(self.bouton_capture)
         self.bouton_copier = QToolButton()
         self.bouton_copier.setText("Copier la position")
         self.bouton_copier.setToolTip(
@@ -1240,7 +1251,6 @@ class VisualiseurVolume(QWidget):
         self.mesures = PanneauMesures()
         self.mesures.retrait_demande.connect(self._retrait_demande)
         self.mesures.renommage.connect(self._renommage)
-        self.mesures.capture_demandee.connect(self.demander_capture)
         self.mesures.rtstruct_demande.connect(self.demander_rtstruct)
         self.mesures.aller_demande.connect(self.aller_a_la_mesure)
         self.onglets_droite = QTabWidget()
@@ -1977,13 +1987,57 @@ class VisualiseurVolume(QWidget):
             self.annotations,
         )
 
+    def capturer_vue_3d(self) -> VueCapturee | None:
+        """La vue 3D telle qu'affichée, ou `None` tant que son rendu n'est pas prêt."""
+        vue = self.vue_3d
+        if vue.image is None:
+            return None
+        contours = [
+            ((couleur.red(), couleur.green(), couleur.blue()), points)
+            for couleur, points in vue._contours_a_dessiner()
+        ]
+        mode = "MIP" if vue.mode == "mip" else "transparence"
+        return capturer_rendu_3d(vue.image, vue._inverser, contours, f"Vue 3D ({mode})")
+
+    def capturer_vues(self) -> list[VueCapturee]:
+        """Les vues dans l'ordre de l'écran : axiale, sagittale, coronale, puis la 3D."""
+        vues = [self.capturer(plan) for plan in ("axial", "sagittal", "coronal")]
+        vue_3d = self.capturer_vue_3d()
+        if vue_3d is not None:
+            vues.append(vue_3d)
+        return vues
+
     def enregistrer_svg(self, chemin: str | Path, plan: str | None = None) -> Path:
-        """Écrit la capture d'une coupe en SVG : annotations et ROI restent modifiables."""
-        return ecrire_svg(self.capturer(plan), chemin)
+        """Écrit en SVG les 4 vues, ou la seule coupe `plan` : mesures modifiables."""
+        if plan is not None:
+            return ecrire_svg(self.capturer(plan), chemin)
+        return ecrire_svg_vues(
+            self.capturer_vues(), chemin, titre=self._titre_capture()
+        )
+
+    def _titre_capture(self) -> str:
+        """La série et ses coupes : la légende de la capture dans les notes."""
+        coupes = ", ".join(
+            f"{plan} {self.vues[plan].indice + 1}"
+            for plan in ("axial", "sagittal", "coronal")
+        )
+        return f"{self.volume.modalite} — {coupes}"
+
+    def _signaler(self, texte: str) -> None:
+        """Le message du panneau des mesures, montré aussi près du bouton de capture."""
+        self.mesures.message.setText(texte)
+        if self.bouton_capture.isVisible():
+            QToolTip.showText(
+                self.bouton_capture.mapToGlobal(
+                    self.bouton_capture.rect().bottomLeft()
+                ),
+                texte,
+                self.bouton_capture,
+            )
 
     def _choisir_fichier_svg(self) -> str:
         chemin, _filtre = QFileDialog.getSaveFileName(
-            self, "Capture de la coupe", "capture.svg", "SVG (*.svg)"
+            self, "Capture des vues", "capture.svg", "SVG (*.svg)"
         )
         return chemin
 
@@ -2022,25 +2076,24 @@ class VisualiseurVolume(QWidget):
         )
 
     def demander_capture(self) -> None:
-        """La coupe active en SVG : dans la page si l'hôte le permet, sinon dans un fichier."""
+        """Les 4 vues en SVG : dans la page si l'hôte le permet, sinon dans un fichier."""
         if self.volume is None:
             return
         enregistreur = self.mesures.enregistreur
         if enregistreur is not None:
             with tempfile.TemporaryDirectory() as dossier:
-                vue = self.capturer()
-                chemin = ecrire_svg(vue, Path(dossier) / "capture.svg")
+                chemin = self.enregistrer_svg(Path(dossier) / "capture.svg")
                 try:
-                    self.mesures.message.setText(
-                        enregistreur.enregistrer_capture(chemin, vue.titre)
+                    self._signaler(
+                        enregistreur.enregistrer_capture(chemin, self._titre_capture())
                     )
                 except ValueError as erreur:
-                    self.mesures.message.setText(str(erreur))
+                    self._signaler(str(erreur))
             return
         chemin = self.choisir_fichier_svg()
         if chemin:
             self.enregistrer_svg(chemin)
-            self.mesures.message.setText(f"Capture écrite dans {Path(chemin).name}.")
+            self._signaler(f"Capture écrite dans {Path(chemin).name}.")
 
 
 _COULEURS_ROI: tuple[tuple[int, int, int], ...] = (

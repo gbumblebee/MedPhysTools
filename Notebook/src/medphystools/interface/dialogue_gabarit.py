@@ -24,7 +24,12 @@ from medphystools.gabarit import (
 from medphystools.interface.messages import message_erreur
 from medphystools.page import Page
 
-_TYPES_ONGLET = {"notes": "notes", "graphes": "graphe", "ajustements": "ajustement"}
+_TYPES_ONGLET = {
+    "notes": "notes",
+    "graphes": "graphe",
+    "ajustements": "ajustement",
+    "dicom": "séries DICOM attendues",
+}
 
 
 class DialogueGabarit(QDialog):
@@ -78,8 +83,8 @@ class DialogueGabarit(QDialog):
         explication = QLabel(
             "Le gabarit garde le nom, la nature et l'unité des variables cochées, jamais "
             "leurs valeurs ni leurs incertitudes. Des onglets cochés, il garde le texte des "
-            "notes, sans leurs photos, et les réglages des graphes et des ajustements, sans "
-            "leurs résultats."
+            "notes, sans leurs photos, les réglages des graphes et des ajustements, sans "
+            "leurs résultats, et le nom des séries DICOM, à joindre de nouveau."
         )
         explication.setObjectName("discret")
         explication.setWordWrap(True)

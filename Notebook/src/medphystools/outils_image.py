@@ -939,11 +939,31 @@ def _pointe_de_fleche(
     return f'<polygon class="pointe" points="{coordonnees}" fill="{couleur}" stroke="none"/>'
 
 
-def ecrire_svg(vue: VueCapturee, chemin: str | Path, largeur_px: int = 800) -> Path:
-    """Écrit une capture en SVG : l'image en fond, et chaque trait en élément modifiable.
+def capturer_rendu_3d(
+    image: np.ndarray,
+    inverser: bool = False,
+    contours: Sequence[tuple[tuple[int, int, int], np.ndarray]] = (),
+    titre: str = "Vue 3D",
+) -> VueCapturee:
+    """La vue 3D telle qu'affichée : son rendu (valeurs de 0 à 1) et ses contours projetés.
 
-    Les traits sont rangés par groupes (`structures`, `roi`, `profils`, `annotations`), que
-    l'on retrouve comme calques dans Inkscape. L'image garde ses proportions en mm.
+    Chaque contour est une couleur et des points (ligne, colonne) dans le rendu.
+    """
+    traits = [
+        Trait(points, couleur, epaisseur=1.0, groupe="structures")
+        for couleur, points in contours
+    ]
+    return VueCapturee(
+        composer(niveaux_gris(image, 0.0, 1.0, inverser)), (1.0, 1.0), traits, titre
+    )
+
+
+def _svg_d_une_vue(
+    vue: VueCapturee, largeur_px: float, prefixe: str = ""
+) -> tuple[list[str], float, float]:
+    """Les éléments SVG d'une vue posée en (0, 0), avec sa largeur et sa hauteur totales.
+
+    `prefixe` distingue les calques de plusieurs vues réunies dans un même fichier.
     """
     lignes, colonnes = vue.rgb.shape[:2]
     pas_ligne, pas_colonne = vue.taille_pixel_mm
@@ -954,16 +974,15 @@ def ecrire_svg(vue: VueCapturee, chemin: str | Path, largeur_px: int = 800) -> P
         [vue.titre, *(t for t in vue.legende.split("\n") if t)] if vue.titre else []
     )
     bandeau = 18 * len(lignes_texte) + 4 if lignes_texte else 0
+
+    def calque(nom: str) -> str:
+        return (
+            f'<g id="{prefixe}{nom}" inkscape:groupmode="layer" '
+            f'inkscape:label="{prefixe}{nom}">'
+        )
+
     morceaux = [
-        '<?xml version="1.0" encoding="UTF-8"?>',
-        f'<svg xmlns="http://www.w3.org/2000/svg" '
-        f'xmlns:xlink="http://www.w3.org/1999/xlink" '
-        f'xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" '
-        f'width="{largeur:.1f}" height="{hauteur + bandeau:.1f}" '
-        f'viewBox="0 0 {largeur:.1f} {hauteur + bandeau:.1f}">',
-        f"<title>{escape(vue.titre)}</title>",
-        f'<rect width="{largeur:.1f}" height="{hauteur + bandeau:.1f}" fill="#000000"/>',
-        '<g id="image" inkscape:groupmode="layer" inkscape:label="image">',
+        calque("image"),
         f'<image x="0" y="0" width="{largeur:.1f}" height="{hauteur:.1f}" '
         'preserveAspectRatio="none" style="image-rendering:pixelated" '
         f'xlink:href="data:image/png;base64,{_png_base64(vue.rgb)}"/>',
@@ -995,25 +1014,87 @@ def ecrire_svg(vue: VueCapturee, chemin: str | Path, largeur_px: int = 800) -> P
                 f"{escape(trait.texte)}</text>"
             )
     for nom, elements in groupes.items():
-        morceaux.append(
-            f'<g id="{nom}" inkscape:groupmode="layer" inkscape:label="{nom}">'
-        )
+        morceaux.append(calque(nom))
         morceaux.extend(elements)
         morceaux.append("</g>")
     if lignes_texte:
-        morceaux.append(
-            '<g id="legende" inkscape:groupmode="layer" inkscape:label="legende">'
-        )
+        morceaux.append(calque("legende"))
         for rang, texte in enumerate(lignes_texte):
             morceaux.append(
                 f'<text x="6" y="{hauteur + 14 + 18 * rang:.1f}" fill="#e8eaed" '
                 f'font-family="sans-serif" font-size="12">{escape(texte)}</text>'
             )
         morceaux.append("</g>")
-    morceaux.append("</svg>")
+    return morceaux, largeur, hauteur + bandeau
+
+
+def _ecrire_document(
+    morceaux: list[str], largeur: float, hauteur: float, titre: str, chemin: str | Path
+) -> Path:
+    """Enveloppe des éléments dans un document SVG sur fond noir, et l'écrit."""
+    document = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        f'<svg xmlns="http://www.w3.org/2000/svg" '
+        f'xmlns:xlink="http://www.w3.org/1999/xlink" '
+        f'xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" '
+        f'width="{largeur:.1f}" height="{hauteur:.1f}" '
+        f'viewBox="0 0 {largeur:.1f} {hauteur:.1f}">',
+        f"<title>{escape(titre)}</title>",
+        f'<rect width="{largeur:.1f}" height="{hauteur:.1f}" fill="#000000"/>',
+        *morceaux,
+        "</svg>",
+    ]
     destination = Path(chemin)
-    destination.write_text("\n".join(morceaux) + "\n", encoding="utf-8")
+    destination.write_text("\n".join(document) + "\n", encoding="utf-8")
     return destination
+
+
+def ecrire_svg(vue: VueCapturee, chemin: str | Path, largeur_px: int = 800) -> Path:
+    """Écrit une capture en SVG : l'image en fond, et chaque trait en élément modifiable.
+
+    Les traits sont rangés par groupes (`structures`, `roi`, `profils`, `annotations`), que
+    l'on retrouve comme calques dans Inkscape. L'image garde ses proportions en mm.
+    """
+    morceaux, largeur, hauteur = _svg_d_une_vue(vue, largeur_px)
+    return _ecrire_document(morceaux, largeur, hauteur, vue.titre, chemin)
+
+
+def ecrire_svg_vues(
+    vues: Sequence[VueCapturee],
+    chemin: str | Path,
+    colonnes: int = 2,
+    largeur_vue_px: int = 500,
+    titre: str = "",
+) -> Path:
+    """Écrit plusieurs vues côte à côte dans un seul SVG, rangées en grille.
+
+    Chaque vue est un groupe `vue1`, `vue2`… qui contient ses propres calques (`vue1_roi`…),
+    modifiables comme pour une vue seule. Les vues gardent leurs proportions en mm.
+    """
+    if not vues:
+        raise ValueError("Aucune vue à capturer.")
+    ecart = 8.0
+    morceaux: list[str] = []
+    y = 0.0
+    for debut in range(0, len(vues), colonnes):
+        hauteur_rang = 0.0
+        for place, vue in enumerate(vues[debut : debut + colonnes]):
+            rang = debut + place + 1
+            elements, _largeur, hauteur = _svg_d_une_vue(
+                vue, largeur_vue_px, f"vue{rang}_"
+            )
+            x = place * (largeur_vue_px + ecart)
+            morceaux.append(
+                f'<g id="vue{rang}" transform="translate({x:.1f},{y:.1f})" '
+                f'inkscape:label="{escape(vue.titre)}">'
+            )
+            morceaux.extend(elements)
+            morceaux.append("</g>")
+            hauteur_rang = max(hauteur_rang, hauteur)
+        y += hauteur_rang + ecart
+    largeur = min(colonnes, len(vues)) * (largeur_vue_px + ecart) - ecart
+    titre = titre or " · ".join(v.titre for v in vues if v.titre)
+    return _ecrire_document(morceaux, largeur, y - ecart, titre, chemin)
 
 
 # --- Mesures gardées dans une page --------------------------------------------------------

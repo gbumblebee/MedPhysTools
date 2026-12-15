@@ -700,3 +700,27 @@ def test_la_fiche_d_une_page_preparee_sans_donnees_ne_plante_pas(qtbot, espace):
     toile, _reglages = fiche.graphes[0]
     assert toile.donnees is None
     assert "se tracera dès que" in toile.message.text()
+
+
+def test_une_page_d_un_gabarit_dicom_attend_ses_series_dans_l_onglet_dicom(espace):
+    from medphystools.gabarit import DicomPrevu, Gabarit, VariableFichier
+    from medphystools.page import DicomAttendu
+
+    gabarit = Gabarit(
+        nom="cq-scanner",
+        version=1,
+        variables=(VariableFichier(nom="ct_catphan"),),
+        onglets=(
+            DicomPrevu(
+                titre="Images",
+                attendus=(DicomAttendu(nom="ct_catphan", modalite="CT"),),
+            ),
+        ),
+    )
+    espace.archive.enregistrer_gabarit(gabarit)
+    page_depuis(espace, gabarit.reference)
+    # La série a sa place dans l'onglet DICOM : pas d'onglet de fichiers en plus.
+    assert [o.type for o in espace.page.onglets] == ["notes", "dicom"]
+    dicom = editeur_de_type(espace, "dicom")
+    assert dicom.table.item(0, 0).text() == "ct_catphan"
+    assert dicom.prevus_sans_valeur() == ["ct_catphan (série DICOM)"]

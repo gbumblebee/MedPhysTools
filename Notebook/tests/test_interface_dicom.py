@@ -1386,3 +1386,79 @@ def test_une_recherche_trouve_la_modalite(qtbot, espace, editeur, tmp_path):
     editeur.table.item(0, 0).setText("plan_du_jour")
     page = relue(espace)
     assert page.id in espace.archive.chercher_identifiants(texte="RTDOSE")
+
+
+# --- Séries attendues ---------------------------------------------------------------------
+
+
+@pytest.fixture
+def copie_vide(qtbot, espace, editeur, tmp_path):
+    """Un CQ avec une série nommée et commentée, recopié sans ses valeurs puis ouvert."""
+    importer(qtbot, editeur, ecrire(serie_ct(), tmp_path / "src"))
+    editeur.table.item(0, 0).setText("ct_catphan")
+    editeur.table.item(0, 6).setText("Catphan, 120 kV")
+    relue(espace)
+    copie = espace.archive.dupliquer_page(
+        espace.page.id, "CQ suivant", HEURE + timedelta(days=30), "G.", False
+    )
+    assert espace.ouvrir_page(copie.id)
+    return next(e for e in espace.editeurs() if isinstance(e, EditeurDicom))
+
+
+def test_une_copie_vide_montre_la_serie_attendue(espace, copie_vide):
+    table = copie_vide.table
+    assert table.rowCount() == 1
+    assert table.item(0, 0).text() == "ct_catphan"
+    assert table.item(0, 1).text() == "CT"
+    assert table.item(0, 3).text() == "Aucun DICOM associé"
+    assert table.item(0, 6).text() == "Catphan, 120 kV"
+    assert copie_vide.prevus_sans_valeur() == ["ct_catphan (série DICOM)"]
+    position = espace.onglets.indexOf(copie_vide)
+    assert espace.onglets.en_alerte(position)
+
+
+def test_la_serie_importee_prend_la_place_attendue(qtbot, espace, copie_vide, tmp_path):
+    copie_vide.table.selectRow(0)
+    importer(qtbot, copie_vide, ecrire(serie_ct(), tmp_path / "nouvelle"))
+    assert copie_vide.attendus == []
+    assert copie_vide.table.rowCount() == 1
+    assert "ct_catphan" in copie_vide.message.text()
+    page = relue(espace)
+    fichier = page.grandeur("ct_catphan")
+    assert fichier.commentaire == "Catphan, 120 kV"
+    assert fichier.dicom.modalite == "CT"
+    (onglet,) = [o for o in page.onglets if o.type == "dicom"]
+    assert onglet.attendus == ()
+    assert not espace.onglets.en_alerte(espace.onglets.indexOf(copie_vide))
+
+
+def test_sans_choix_la_serie_va_a_la_place_de_meme_modalite(
+    qtbot, espace, copie_vide, tmp_path
+):
+    copie_vide.table.clearSelection()
+    copie_vide.table.setCurrentCell(-1, -1)
+    importer(qtbot, copie_vide, ecrire(serie_ct(), tmp_path / "nouvelle"))
+    assert relue(espace).grandeur("ct_catphan").dicom.modalite == "CT"
+
+
+def test_une_serie_d_une_autre_modalite_ne_prend_pas_la_place(
+    qtbot, espace, copie_vide, tmp_path
+):
+    copie_vide.table.setCurrentCell(-1, -1)
+    importer(qtbot, copie_vide, ecrire([dose_rt()], tmp_path / "dose"))
+    assert [a.nom for a in copie_vide.attendus] == ["ct_catphan"]
+    assert copie_vide.table.rowCount() == 2
+
+
+def test_une_serie_attendue_se_retire_et_se_commente(
+    qtbot, espace, copie_vide, monkeypatch
+):
+    copie_vide.table.item(0, 6).setText("Catphan 604")
+    (onglet,) = [o for o in relue(espace).onglets if o.type == "dicom"]
+    assert onglet.attendus[0].commentaire == "Catphan 604"
+    monkeypatch.setattr(copie_vide, "_confirmer_retrait", lambda _n: True)
+    copie_vide.table.selectRow(0)
+    copie_vide.demander_retrait()
+    (onglet,) = [o for o in relue(espace).onglets if o.type == "dicom"]
+    assert onglet.attendus == ()
+    assert copie_vide.table.rowCount() == 0

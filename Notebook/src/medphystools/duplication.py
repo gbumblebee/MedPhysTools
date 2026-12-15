@@ -6,7 +6,7 @@ noms, unités, colonnes, formules, réglages des graphes et des ajustements.
 
 from datetime import datetime
 
-from medphystools.gabarit import ajustement_de, prereglage_de
+from medphystools.gabarit import ajustement_de, dicom_attendus, prereglage_de
 from medphystools.page import (
     Ajustement,
     CalculPrevu,
@@ -98,6 +98,7 @@ def _sans_valeurs(page: Page) -> Page:
             changements["indicateurs"] = ()
         elif isinstance(onglet, OngletDicom):
             changements["mesures"] = ()
+            changements["attendus"] = dicom_attendus(page, onglet)
         elif isinstance(onglet, OngletAjustements):
             ajustement = ajustement_de(page, onglet)
             if ajustement is not None:

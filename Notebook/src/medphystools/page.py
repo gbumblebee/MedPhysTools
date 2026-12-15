@@ -46,7 +46,7 @@ from medphystools.unites import (
     verifier_unite,
 )
 
-VERSION_SCHEMA = 8
+VERSION_SCHEMA = 9
 MOTIF_ID_PAGE = r"^\d{4}-\d{2}-\d{2}_[a-z0-9]+(-[a-z0-9]+)*_\d{4,}$"
 # Format : site.service.modalite.fabricant-modele.numero-serie
 MOTIF_MACHINE = r"^[^.\s]+\.[^.\s]+\.[^.\s]+\.[^.\s]+-[^.\s]+\.[^.\s]+$"
@@ -885,10 +885,26 @@ class MesuresDicom(_Modele):
         return not (self.rois or self.profils or self.annotations)
 
 
+class DicomAttendu(_Modele):
+    """Une série DICOM à joindre : un emplacement nommé, encore sans fichier.
+
+    Une page dupliquée sans ses valeurs, ou créée d'après un gabarit, garde ainsi le nom,
+    la modalité et le commentaire des anciennes séries (format 9).
+    """
+
+    nom: Nom
+    modalite: str = ""
+    commentaire: str = ""
+
+
 class OngletDicom(OngletDonnees):
-    """Un onglet de séries DICOM, avec les mesures tracées dans le visualiseur."""
+    """Un onglet de séries DICOM, avec les mesures tracées dans le visualiseur.
+
+    `attendus` garde les séries à joindre, qui n'ont encore aucun DICOM associé.
+    """
 
     mesures: tuple[MesuresDicom, ...] = ()
+    attendus: tuple[DicomAttendu, ...] = ()
 
     @model_validator(mode="after")
     def _verifier_mesures(self) -> "OngletDicom":
@@ -903,6 +919,12 @@ class OngletDicom(OngletDonnees):
                 raise ValueError(
                     f"Mesures DICOM de « {mesures.serie} », absente de l'onglet."
                 )
+        noms = [a.nom for a in self.attendus]
+        repetes = sorted({n for n in noms if noms.count(n) > 1 or n in self.grandeurs})
+        if repetes:
+            raise ValueError(
+                f"Séries DICOM attendues en double : {', '.join(repetes)}."
+            )
         return self
 
 

@@ -332,11 +332,34 @@ def test_la_capture_svg_va_dans_le_fichier_choisi(visu, tmp_path):
     )
     chemin = tmp_path / "coupe.svg"
     visu.choisir_fichier_svg = lambda: str(chemin)
-    visu.mesures.bouton_capture.click()
+    visu.bouton_capture.click()
     racine = ET.parse(chemin).getroot()
     textes = [t.text for t in racine.iter("{http://www.w3.org/2000/svg}text")]
     assert "roi_a" in textes
     assert "coupe.svg" in visu.mesures.message.text()
+
+
+def test_la_capture_prend_les_quatre_vues(visu, qtbot, tmp_path):
+    visu.afficher(scanner())
+    qtbot.waitUntil(lambda: visu.vue_3d.image is not None, timeout=20000)
+    chemin = tmp_path / "vues.svg"
+    visu.choisir_fichier_svg = lambda: str(chemin)
+    visu.bouton_capture.click()
+    racine = ET.parse(chemin).getroot()
+    vues = racine.findall("{http://www.w3.org/2000/svg}g")
+    libelles = [
+        v.get("{http://www.inkscape.org/namespaces/inkscape}label") for v in vues
+    ]
+    assert len(vues) == 4
+    assert "axial" in libelles[0]
+    assert "sagittal" in libelles[1]
+    assert "coronal" in libelles[2]
+    assert libelles[3].startswith("Vue 3D")
+
+
+def test_le_bouton_de_capture_est_dans_la_barre_d_outils(visu):
+    visu.afficher(scanner())
+    assert visu.bouton_capture.isVisible()
 
 
 def test_copier_la_position_donne_une_ligne_de_python(visu):

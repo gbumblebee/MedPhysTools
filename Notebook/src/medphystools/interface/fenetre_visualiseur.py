@@ -273,7 +273,7 @@ class Visualisation:
         return self.visualiseur.exporter_rtstruct(chemin)
 
     def capturer_svg(self, chemin: str | Path, plan: str | None = None) -> Path:
-        """Écrit la coupe en SVG, avec ROI, profils et annotations modifiables."""
+        """Écrit en SVG les 4 vues, ou la seule coupe `plan`, mesures modifiables."""
         return self.visualiseur.enregistrer_svg(chemin, plan)
 
     def montrer(self) -> None:

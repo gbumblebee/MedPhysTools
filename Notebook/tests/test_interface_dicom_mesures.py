@@ -152,7 +152,7 @@ def test_une_capture_svg_rejoint_les_notes_et_se_lit_par_qt(
     qtbot, espace, editeur, scanner_montre
 ):
     visu = scanner_montre
-    visu.mesures.bouton_capture.click()
+    visu.bouton_capture.click()
     assert "onglet de notes" in visu.mesures.message.text()
     (piece,) = espace.pieces.pieces
     assert piece.chemin.startswith("pieces_jointes/capture_dicom_CT_")
@@ -191,7 +191,7 @@ def test_une_capture_svg_des_notes_apparait_dans_le_pdf_du_cahier(
     visu.ajouter_roi(
         ROI("insert", "sphere", centre_mm=visu.position_mm(), rayon_mm=4.0)
     )
-    visu.mesures.bouton_capture.click()
+    visu.bouton_capture.click()
     assert espace.enregistrer_maintenant()
     (piece,) = espace.pieces.pieces
     image = charger_image(espace.pieces.emplacement(piece.chemin), 1600)

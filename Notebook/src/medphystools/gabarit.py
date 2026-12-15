@@ -4,8 +4,9 @@ Un gabarit se crée après coup depuis une page libre, en choisissant ses variab
 Il garde leur nom, leur nature et leur unité attendue, jamais leurs données : celles-ci
 sont recherchées dans l'archive au moment de l'analyse.
 
-Il peut aussi garder des onglets tout prêts : le texte de notes (méthode, équations), et les
-réglages d'un graphe ou d'un ajustement, qui se construisent quand les données arrivent.
+Il peut aussi garder des onglets tout prêts : le texte de notes (méthode, équations), les
+réglages d'un graphe ou d'un ajustement, qui se construisent quand les données arrivent, et
+les séries DICOM à joindre, nommées et commentées, mais sans fichier.
 """
 
 import re
@@ -28,6 +29,7 @@ from medphystools.page import (
     ColonneIdentifiant,
     ColonneIncertitude,
     ColonneNumerique,
+    DicomAttendu,
     Fichier,
     GrandeurDerivee,
     Identifiant,
@@ -35,6 +37,7 @@ from medphystools.page import (
     Nom,
     Onglet,
     OngletAjustements,
+    OngletDicom,
     OngletGraphes,
     OngletNotes,
     Page,
@@ -46,8 +49,9 @@ from medphystools.page import (
 )
 from medphystools.unites import sont_compatibles
 
-# Format 2 : ajout des onglets préparés. Un gabarit au format 1 reste lisible.
-VERSION_SCHEMA_GABARIT = 2
+# Format 2 : ajout des onglets préparés. Format 3 : séries DICOM attendues.
+# Un gabarit d'un format plus ancien reste lisible.
+VERSION_SCHEMA_GABARIT = 3
 _MODELE_PERSONNALISE = "Personnalisé"
 
 
@@ -134,8 +138,20 @@ class AjustementPrevu(_Modele):
     prereglage: PrereglageAjustement
 
 
+class DicomPrevu(_Modele):
+    """Un onglet DICOM dont les séries sont à joindre : noms et commentaires seulement.
+
+    Ni fichier, ni réglage d'affichage, ni mesure du visualiseur.
+    """
+
+    type: Literal["dicom"] = "dicom"
+    titre: str = ""
+    attendus: tuple[DicomAttendu, ...] = Field(min_length=1)
+
+
 OngletPrevu = Annotated[
-    NotesPrevues | GraphePrevu | AjustementPrevu, Field(discriminator="type")
+    NotesPrevues | GraphePrevu | AjustementPrevu | DicomPrevu,
+    Field(discriminator="type"),
 ]
 
 
@@ -236,6 +252,26 @@ def ajustement_de(page: Page, onglet: Onglet) -> Ajustement | None:
     return None
 
 
+def dicom_attendus(page: Page, onglet: OngletDicom) -> tuple[DicomAttendu, ...]:
+    """Les séries d'un onglet DICOM, devenues des emplacements à remplir.
+
+    Elles gardent leur nom, leur modalité et leur commentaire ; ni fichier, ni mesures.
+    """
+    fichiers = {g.nom: g for g in page.mesures if isinstance(g, Fichier)}
+    resultat = [
+        DicomAttendu(
+            nom=fichier.nom,
+            modalite=fichier.dicom.modalite if fichier.dicom is not None else "",
+            commentaire=fichier.commentaire,
+        )
+        for nom in onglet.grandeurs
+        if (fichier := fichiers.get(nom)) is not None
+    ]
+    resultat += onglet.attendus
+    uniques = {a.nom: a for a in resultat}
+    return tuple(uniques.values())
+
+
 def prereglage_de(ajustement: Ajustement) -> PrereglageAjustement:
     """Garde le modèle d'un ajustement, sans son résultat.
 
@@ -283,12 +319,15 @@ class OngletChoisissable:
 
 
 def onglets_choisissables(page: Page) -> list[OngletChoisissable]:
-    """Les onglets de notes, de graphes et d'ajustements qui ont quelque chose à reprendre."""
+    """Les onglets de notes, de graphes, d'ajustements et DICOM qui ont de quoi reprendre."""
     resultat: list[OngletChoisissable] = []
     for onglet in page.onglets:
         utilisees: tuple[str, Sequence[str]] | None = None
         if isinstance(onglet, OngletNotes):
             if not onglet.texte.strip():
+                continue
+        elif isinstance(onglet, OngletDicom):
+            if not dicom_attendus(page, onglet):
                 continue
         elif isinstance(onglet, OngletGraphes):
             reglages = reglages_par_defaut(page, onglet)
@@ -321,10 +360,15 @@ def onglets_choisissables(page: Page) -> list[OngletChoisissable]:
 
 def _onglet_prevu(
     page: Page, onglet: Onglet, ajustements: Sequence[str]
-) -> NotesPrevues | GraphePrevu | AjustementPrevu:
+) -> NotesPrevues | GraphePrevu | AjustementPrevu | DicomPrevu:
     titre = onglet.titre or onglet.type
     if isinstance(onglet, OngletNotes):
         return NotesPrevues(titre=titre, texte=onglet.texte)
+    if isinstance(onglet, OngletDicom):
+        attendus = dicom_attendus(page, onglet)
+        if attendus:
+            return DicomPrevu(titre=titre, attendus=attendus)
+        raise ValueError(f"L'onglet « {titre} » n'a rien à reprendre dans un gabarit.")
     if isinstance(onglet, OngletGraphes):
         reglages = reglages_par_defaut(page, onglet)
         if reglages is not None:
@@ -347,7 +391,7 @@ def _onglet_prevu(
 
 def _onglets_prevus(
     page: Page, choisis: Sequence[str]
-) -> tuple[NotesPrevues | GraphePrevu | AjustementPrevu, ...]:
+) -> tuple[NotesPrevues | GraphePrevu | AjustementPrevu | DicomPrevu, ...]:
     """Prépare les onglets choisis. Un graphe ne superpose que les ajustements repris."""
     par_id = {onglet.id: onglet for onglet in page.onglets}
     inconnus = sorted(set(choisis) - set(par_id))
@@ -375,8 +419,9 @@ def creer_gabarit(
     ou une colonne (`decroissance.heure`). Les colonnes choisies d'un même tableau sont
     regroupées. Aucune valeur mesurée ni incertitude n'est reprise.
 
-    `onglets` donne les identifiants des onglets à reprendre : le texte des notes, et les
-    réglages des graphes et des ajustements, jamais leurs résultats.
+    `onglets` donne les identifiants des onglets à reprendre : le texte des notes, les
+    réglages des graphes et des ajustements, jamais leurs résultats, et les séries DICOM
+    attendues, sans leurs fichiers.
     """
     courbes = {g.courbe for g in page.mesures if isinstance(g, Ajustement)}
     resultat: dict[str, Variable] = {}
@@ -613,9 +658,13 @@ def rattacher_gabarit(page: Page, gabarit: Gabarit) -> Page:
 
 
 def onglet_depuis_gabarit(
-    prevu: NotesPrevues | GraphePrevu | AjustementPrevu, identifiant: str
+    prevu: NotesPrevues | GraphePrevu | AjustementPrevu | DicomPrevu, identifiant: str
 ) -> Onglet:
     """Crée l'onglet d'une nouvelle page à partir de ce que le gabarit a prévu."""
+    if isinstance(prevu, DicomPrevu):
+        return OngletDicom(
+            id=identifiant, type="dicom", titre=prevu.titre, attendus=prevu.attendus
+        )
     if isinstance(prevu, NotesPrevues):
         return OngletNotes(
             id=identifiant, type="notes", titre=prevu.titre, texte=prevu.texte

@@ -85,6 +85,7 @@ Un test vérifie que chaque test cité ici existe (`tests/test_scenario.py`). Le
 | Profils enregistrés en tableau avec leur graphe | `tests/test_interface_dicom_mesures.py::test_les_profils_s_enregistrent_en_tableau_avec_leur_graphe` | Vérifié sur données synthétiques |
 | ROI enregistrées en tableau, définition comprise | `tests/test_interface_dicom_mesures.py::test_les_roi_s_enregistrent_avec_leur_definition` | Vérifié sur données synthétiques |
 | Capture SVG aux éléments modifiables | `tests/test_outils_image.py::test_une_capture_svg_garde_ses_elements_modifiables` | Vérifié sur données synthétiques |
+| Capture SVG des 4 vues dans un seul fichier | `tests/test_interface_visualiseur_outils.py::test_la_capture_prend_les_quatre_vues` | Vérifié sur données synthétiques |
 | Capture SVG jointe et affichée dans les notes | `tests/test_interface_dicom_mesures.py::test_une_capture_svg_rejoint_les_notes_et_se_lit_par_qt` | Vérifié sur données synthétiques |
 | Mesures du visualiseur retrouvées à la réouverture de la page | `tests/test_interface_dicom_mesures.py::test_les_mesures_se_retrouvent_a_la_reouverture_de_la_page` | Vérifié sur données synthétiques |
 | Mesures de la grande fenêtre gardées dans l'onglet | `tests/test_interface_dicom_mesures.py::test_les_mesures_de_la_grande_fenetre_restent_dans_l_onglet` | Vérifié sur données synthétiques |
@@ -208,6 +209,9 @@ Un test vérifie que chaque test cité ici existe (`tests/test_scenario.py`). Le
 |---|---|---|
 | Une copie complète reprend tout, en brouillon | `tests/test_duplication.py::test_la_copie_complete_reprend_tout_et_redevient_un_brouillon` | Vérifié |
 | Sans les valeurs, seule l'organisation reste | `tests/test_duplication.py::test_sans_les_valeurs_seule_l_organisation_reste` | Vérifié |
+| Sans les valeurs, chaque série DICOM devient un emplacement attendu | `tests/test_dicom_attendu.py::test_sans_les_valeurs_chaque_serie_devient_un_emplacement` | Vérifié |
+| La série importée prend la place attendue, nom et commentaire compris | `tests/test_interface_dicom.py::test_la_serie_importee_prend_la_place_attendue` | Vérifié sur données synthétiques |
+| Un gabarit garde les séries DICOM à joindre, sans fichier | `tests/test_dicom_attendu.py::test_le_gabarit_propose_l_onglet_dicom_et_garde_ses_series` | Vérifié |
 | Remplir la copie vide refait calculs et ajustement | `tests/test_duplication.py::test_remplir_la_copie_vide_refait_calculs_et_ajustement` | Vérifié |
 | Une pièce jointe altérée refuse la copie | `tests/test_duplication.py::test_une_piece_jointe_alteree_refuse_la_copie_sans_rien_laisser` | Vérifié |
 

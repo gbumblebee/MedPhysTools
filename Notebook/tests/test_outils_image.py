@@ -12,10 +12,12 @@ from medphystools.outils_image import (
     AnnotationImage,
     Superposition,
     capturer_coupe,
+    capturer_rendu_3d,
     composer,
     couleurs_superposees,
     coupe_de_masque,
     ecrire_svg,
+    ecrire_svg_vues,
     masque_de_coupe,
     pixel_du_point,
     point_du_pixel,
@@ -390,6 +392,45 @@ def test_une_capture_coronale_respecte_l_epaisseur_des_coupes(tmp_path):
     assert float(image.get("width")) / float(image.get("height")) == pytest.approx(
         40 / 40
     )
+
+
+def test_les_quatre_vues_tiennent_dans_un_seul_svg(tmp_path):
+    scanner = volume()
+    roi = ROI(
+        "insert", "rectangle", "axial", 3, coins_axiaux(scanner, 3, (5, 10), (9, 14))
+    )
+    coupes = [
+        capturer_coupe(scanner, plan, 3, (0.0, 1.0), rois=[roi])
+        for plan in ("axial", "sagittal", "coronal")
+    ]
+    rendu = np.linspace(0.0, 1.0, 64 * 64).reshape(64, 64)
+    contour = np.array([[10.0, 10.0], [10.0, 50.0], [50.0, 50.0]])
+    vue_3d = capturer_rendu_3d(rendu, contours=[((255, 0, 0), contour)])
+    chemin = ecrire_svg_vues([*coupes, vue_3d], tmp_path / "vues.svg")
+    racine = ET.parse(chemin).getroot()
+    espace = {"svg": "http://www.w3.org/2000/svg"}
+    groupes = racine.findall("svg:g", espace)
+    assert [g.get("id") for g in groupes] == ["vue1", "vue2", "vue3", "vue4"]
+    # Deux colonnes : la 2e vue à droite de la 1re, la 3e en dessous.
+    assert groupes[0].get("transform") == "translate(0.0,0.0)"
+    assert groupes[1].get("transform").startswith("translate(508.0,0.0")
+    assert groupes[2].get("transform").startswith("translate(0.0,")
+    assert groupes[2].get("transform") != "translate(0.0,0.0)"
+    assert len(racine.findall(".//svg:image", espace)) == 4
+    # Les calques restent distincts d'une vue à l'autre.
+    identifiants = [g.get("id") for g in racine.iter("{http://www.w3.org/2000/svg}g")]
+    assert len(identifiants) == len(set(identifiants))
+    assert "vue1_roi" in identifiants
+    assert "vue4_structures" in identifiants
+    textes = [t.text for t in racine.iter("{http://www.w3.org/2000/svg}text")]
+    assert "insert" in textes
+    assert "Vue 3D" in textes
+    assert float(racine.get("width")) == pytest.approx(1008.0)
+
+
+def test_une_capture_sans_vue_est_refusee(tmp_path):
+    with pytest.raises(ValueError):
+        ecrire_svg_vues([], tmp_path / "vide.svg")
 
 
 def test_des_profils_de_meme_pas_partagent_leurs_distances():

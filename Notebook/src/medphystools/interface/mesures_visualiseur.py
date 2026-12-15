@@ -160,7 +160,6 @@ class PanneauMesures(QWidget):
 
     retrait_demande = Signal(str, int)
     renommage = Signal(str, int, str)
-    capture_demandee = Signal()
     rtstruct_demande = Signal()
     aller_demande = Signal(str, int)
 
@@ -310,15 +309,9 @@ class PanneauMesures(QWidget):
         self.bouton_retirer_annotation.clicked.connect(
             lambda: self._retirer("annotation", self.table_annotations)
         )
-        self.bouton_capture = QPushButton("Capture SVG…")
-        self.bouton_capture.setToolTip(
-            "La coupe active, avec ses ROI, profils et annotations en éléments modifiables"
-        )
-        self.bouton_capture.clicked.connect(self.capture_demandee)
         boutons = QHBoxLayout()
         boutons.addWidget(self.bouton_retirer_annotation)
         boutons.addStretch()
-        boutons.addWidget(self.bouton_capture)
         page = QWidget()
         disposition = QVBoxLayout(page)
         disposition.addWidget(self.table_annotations, stretch=1)
