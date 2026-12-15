@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
 from medphystools.archive import TAILLE_MAX_VERIFICATION, Archive
 from medphystools.edition import Grandeur, nom_libre
 from medphystools.fichiers import ETATS_ALERTE
+from medphystools.interface import theme
 from medphystools.interface.messages import message_erreur
 from medphystools.interface.onglets import EditeurOnglet, declarer_onglet
 from medphystools.interface.photos import message_etat
@@ -43,7 +44,6 @@ from medphystools.interface.pieces import (
     refuser_dicom,
 )
 from medphystools.interface.texte_en_grand import afficher_en_grand_colonne
-from medphystools.interface.theme import ALERTE
 from medphystools.page import (
     Copie,
     Fichier,
@@ -271,7 +271,7 @@ class EditeurFichiers(EditeurOnglet):
         self.table.setItem(rang, _PACS, self._element(""))
         element_etat = self._element(etat)
         if etat in ETATS_ALERTE:
-            element_etat.setForeground(QColor(ALERTE))
+            element_etat.setForeground(QColor(theme.ALERTE))
             element_etat.setToolTip(message_etat(etat))
         self.table.setItem(rang, _ETAT, element_etat)
         self.table.setItem(rang, _COMMENTAIRE, self._element(commentaire, True))

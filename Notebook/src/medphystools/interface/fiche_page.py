@@ -41,6 +41,7 @@ from medphystools.historique import (
     EntreeHistorique,
     corrections_par_champ,
 )
+from medphystools.interface import theme
 from medphystools.interface.affichage_ajustements import (
     COLONNES_COEFFICIENTS,
     COLONNES_INDICATEURS,
@@ -61,7 +62,6 @@ from medphystools.interface.texte_en_grand import (
     afficher_en_grand,
     afficher_en_grand_colonne,
 )
-from medphystools.interface.theme import ALERTE, FOND
 from medphystools.page import (
     Ajustement,
     ColonneCalculee,
@@ -227,6 +227,7 @@ class FichePage(QWidget):
         self.champ_k.valueChanged.connect(self._ecrire_cellules_calculees)
         self.champ_k.valueChanged.connect(self._ecrire_resultats_ajustements)
         self.champ_k.valueChanged.connect(self._ecrire_notes)
+        theme.annonceur().change.connect(self._sur_changement_de_theme)
         ligne_k = QHBoxLayout()
         self.bouton_modifier = QPushButton("Modifier")
         self.bouton_modifier.setEnabled(False)
@@ -598,7 +599,7 @@ class FichePage(QWidget):
                     u = calculee.incertitudes_types[rang]
                     texte = f"{calculee.valeurs[rang]:.6g} ± {k * u:.2g}"
                 element = QTableWidgetItem(texte)
-                element.setBackground(QColor(FOND))
+                element.setBackground(QColor(theme.FOND))
                 table.setItem(rang, colonne, element)
 
     def _construire_commentaires_colonnes(self, tableau: Tableau) -> None:
@@ -682,7 +683,7 @@ class FichePage(QWidget):
             if i < len(fichiers):
                 table.item(i, 4).setToolTip(fichiers[i].texte_identifiants_pacs)
             if ligne[1] in ETATS_ALERTE:
-                table.item(i, 1).setForeground(QColor(ALERTE))
+                table.item(i, 1).setForeground(QColor(theme.ALERTE))
                 table.item(i, 1).setToolTip(message_etat(ligne[1]))
         self.tables["__fichiers__"] = table
         self._ajouter(table)
@@ -733,6 +734,10 @@ class FichePage(QWidget):
     def _lecteur_tableau(self, page: Page) -> Callable[[str], pd.DataFrame]:
         return lambda nom: self.archive.lire_tableau(page.id, nom)
 
+    def _sur_changement_de_theme(self, _nom: str) -> None:
+        """Les équations des notes sont des images : elles se redessinent à la couleur du texte."""
+        self._ecrire_notes()
+
     def _ecrire_notes(self) -> None:
         """Remplace les tags par les valeurs, au facteur k choisi. La note ne change pas."""
         if self.page is None:
@@ -746,7 +751,9 @@ class FichePage(QWidget):
                         self._lecteur_tableau(self.page),
                         self.champ_k.value(),
                     ),
+                    couleur_erreur=theme.ALERTE,
                     resolution=RESOLUTION_ECRAN * self.devicePixelRatioF(),
+                    couleur_texte=theme.TEXTE,
                 )
             )
 

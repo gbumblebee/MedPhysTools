@@ -20,7 +20,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
 from medphystools.graphes import Axe, DonneesGraphe
-from medphystools.interface.theme import BORDURE, SERIES, SURFACE, TEXTE, TEXTE_DISCRET
+from medphystools.interface import theme
 
 # Une forme par série : l'identité ne repose jamais sur la seule couleur.
 _MARQUEURS = ("o", "s", "^", "D", "v", "P", "X", "*")
@@ -80,10 +80,10 @@ def bornes_log(axe: Axe) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 
 
 def _style_axes(axes: Axes) -> None:
-    axes.set_facecolor(SURFACE)
-    axes.tick_params(colors=TEXTE_DISCRET, labelsize=_TAILLE_POLICE)
-    axes.xaxis.label.set_color(TEXTE)
-    axes.yaxis.label.set_color(TEXTE)
+    axes.set_facecolor(theme.SURFACE)
+    axes.tick_params(colors=theme.TEXTE_DISCRET, labelsize=_TAILLE_POLICE)
+    axes.xaxis.label.set_color(theme.TEXTE)
+    axes.yaxis.label.set_color(theme.TEXTE)
     axes.xaxis.label.set_size(_TAILLE_POLICE)
     axes.yaxis.label.set_size(_TAILLE_POLICE)
 
@@ -94,7 +94,7 @@ class ToileGraphe(QWidget):
     def __init__(self, interactif: bool = True, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.donnees: DonneesGraphe | None = None
-        self.figure = Figure(facecolor=SURFACE, layout="constrained")
+        self.figure = Figure(facecolor=theme.SURFACE, layout="constrained")
         self.canevas = FigureCanvasQTAgg(self.figure)
         self.axes: Axes | None = None
         self.message = QLabel("")
@@ -120,19 +120,50 @@ class ToileGraphe(QWidget):
         disposition.addWidget(self.canevas, stretch=1)
         if interactif:
             disposition.addWidget(self.lecture)
+        theme.annonceur().change.connect(self._sur_changement_de_theme)
+
+    def _sur_changement_de_theme(self, _nom: str) -> None:
+        self.figure.set_facecolor(theme.SURFACE)
+        self.retracer()
 
     def enregistrer_image(self, chemin: Path) -> None:
         """Écrit le graphe en image, assez nette pour l'imprimer.
 
         Son format est fixe : il ne doit pas dépendre de la taille de la fenêtre à cet instant.
+        L'image est toujours claire, comme le papier : en thème sombre, le graphe est
+        redessiné en clair le temps de l'écrire, avec le même cadrage.
         """
         taille = self.figure.get_size_inches().copy()
         self.figure.set_size_inches(*_FORMAT_CAPTURE, forward=False)
         try:
-            self.figure.savefig(chemin, dpi=_RESOLUTION_CAPTURE, facecolor=SURFACE)
+            if theme.NOM == "clair" or self.donnees is None:
+                self.figure.savefig(
+                    chemin, dpi=_RESOLUTION_CAPTURE, facecolor=theme.SURFACE
+                )
+            else:
+                with theme.couleurs_claires():
+                    self.retracer()
+                    self.figure.savefig(
+                        chemin, dpi=_RESOLUTION_CAPTURE, facecolor=theme.SURFACE
+                    )
+                self.retracer()
         finally:
             self.figure.set_size_inches(*taille, forward=False)
             self.canevas.draw_idle()
+
+    def retracer(self) -> None:
+        """Redessine le graphe aux couleurs du thème, en gardant le zoom et l'angle de vue."""
+        if self.donnees is None or self.axes is None:
+            return
+        axes = self.axes
+        cadrage = (axes.get_xlim(), axes.get_ylim())
+        vue = (axes.elev, axes.azim) if hasattr(axes, "elev") else None
+        self.tracer(self.donnees)
+        self.axes.set_xlim(*cadrage[0])
+        self.axes.set_ylim(*cadrage[1])
+        if vue is not None:
+            self.axes.view_init(elev=vue[0], azim=vue[1])
+        self.canevas.draw_idle()
 
     def signaler(self, message: str) -> None:
         """Remplace le graphe par une explication."""
@@ -150,6 +181,7 @@ class ToileGraphe(QWidget):
         """Dessine le graphe et annonce ce qui n'a pas pu y figurer."""
         self.donnees = donnees
         self.figure.clear()
+        self.figure.set_facecolor(theme.SURFACE)
         if donnees.reglages.mode == "3d":
             self.axes = self._tracer_3d(donnees)
             self.lecture.setText("Glisser sur le graphe pour le faire tourner.")
@@ -174,11 +206,11 @@ class ToileGraphe(QWidget):
                 _nombres(serie.valeurs),
                 xerr=_barres(donnees.x) if reglages.barres else None,
                 yerr=_barres(serie) if reglages.barres else None,
-                color=SERIES[rang],
-                ecolor=SERIES[rang],
+                color=theme.SERIES[rang],
+                ecolor=theme.SERIES[rang],
                 marker=_MARQUEURS[rang],
                 markersize=7,
-                markeredgecolor=SURFACE,
+                markeredgecolor=theme.SURFACE,
                 markeredgewidth=1,
                 linestyle="-" if reglages.relier else "none",
                 linewidth=1.5,
@@ -187,7 +219,7 @@ class ToileGraphe(QWidget):
                 label=serie.libelle,
             )
         for rang, courbe in enumerate(donnees.courbes, start=len(donnees.y)):
-            couleur = SERIES[rang % len(SERIES)]
+            couleur = theme.SERIES[rang % len(theme.SERIES)]
             abscisses, valeurs = _nombres(courbe.x), _nombres(courbe.y)
             bande = _nombres(courbe.elargies)
             axes.plot(
@@ -202,7 +234,9 @@ class ToileGraphe(QWidget):
             )
         for repere in donnees.reperes:
             if repere.x is None:
-                axes.axhline(repere.y, color=TEXTE_DISCRET, linewidth=1, linestyle="--")
+                axes.axhline(
+                    repere.y, color=theme.TEXTE_DISCRET, linewidth=1, linestyle="--"
+                )
                 axes.annotate(
                     repere.nom,
                     xy=(1.0, repere.y),
@@ -210,7 +244,7 @@ class ToileGraphe(QWidget):
                     xytext=(-4, 3),
                     textcoords="offset points",
                     ha="right",
-                    color=TEXTE,
+                    color=theme.TEXTE,
                     fontsize=_TAILLE_POLICE,
                 )
             else:
@@ -220,7 +254,7 @@ class ToileGraphe(QWidget):
                     marker="o",
                     markersize=11,
                     markerfacecolor="none",
-                    markeredgecolor=TEXTE,
+                    markeredgecolor=theme.TEXTE,
                     linestyle="none",
                 )
                 axes.annotate(
@@ -228,7 +262,7 @@ class ToileGraphe(QWidget):
                     xy=(repere.x, repere.y),
                     xytext=(8, 8),
                     textcoords="offset points",
-                    color=TEXTE,
+                    color=theme.TEXTE,
                     fontsize=_TAILLE_POLICE,
                 )
         axes.set_xlabel(donnees.x.libelle)
@@ -240,7 +274,7 @@ class ToileGraphe(QWidget):
             axes.set_ylabel("" if unite in ("", "1") else unite)
             legende = axes.legend(frameon=False, fontsize=_TAILLE_POLICE)
             for texte in legende.get_texts():
-                texte.set_color(TEXTE)
+                texte.set_color(theme.TEXTE)
         if reglages.echelle_x == "log":
             axes.set_xscale("log", nonpositive="clip")
             _graduer_en_log(axes.xaxis)
@@ -248,11 +282,13 @@ class ToileGraphe(QWidget):
             axes.set_yscale("log", nonpositive="clip")
             _graduer_en_log(axes.yaxis)
         # Les graduations secondaires d'un axe log gardent la couleur des autres.
-        axes.tick_params(which="both", colors=TEXTE_DISCRET, labelsize=_TAILLE_POLICE)
-        axes.grid(True, color=BORDURE, linewidth=0.7)
+        axes.tick_params(
+            which="both", colors=theme.TEXTE_DISCRET, labelsize=_TAILLE_POLICE
+        )
+        axes.grid(True, color=theme.BORDURE, linewidth=0.7)
         axes.set_axisbelow(True)
         for cote, bord in axes.spines.items():
-            bord.set_color(BORDURE)
+            bord.set_color(theme.BORDURE)
             bord.set_visible(cote in ("left", "bottom"))
         return axes
 
@@ -267,7 +303,11 @@ class ToileGraphe(QWidget):
         reglages = donnees.reglages
         axes = self.figure.add_subplot(projection="3d")
         _style_axes(axes)
-        axes.zaxis.label.set_color(TEXTE)
+        axes.zaxis.label.set_color(theme.TEXTE)
+        axes.tick_params(axis="z", colors=theme.TEXTE_DISCRET)
+        if theme.NOM == "sombre":
+            for axe in (axes.xaxis, axes.yaxis, axes.zaxis):
+                axe.set_pane_color(theme.FOND)
         axes.zaxis.label.set_size(_TAILLE_POLICE)
         x, barres_x, libelle_x = self._axe_3d(donnees.x, reglages.echelle_x)
         y, barres_y, libelle_y = self._axe_3d(donnees.y[0], reglages.echelle_y)
@@ -275,7 +315,7 @@ class ToileGraphe(QWidget):
         if reglages.surface:
             self._tracer_surface(axes, x, y, z)
         style = {
-            "color": SERIES[0],
+            "color": theme.SERIES[0],
             "marker": _MARQUEURS[0],
             "markersize": 5,
             "linestyle": "-" if reglages.relier and not reglages.surface else "none",
@@ -289,7 +329,7 @@ class ToileGraphe(QWidget):
                 xerr=barres_x,
                 yerr=barres_y,
                 zerr=barres_z,
-                ecolor=SERIES[0],
+                ecolor=theme.SERIES[0],
                 elinewidth=1,
                 capsize=2,
                 **style,
@@ -309,7 +349,7 @@ class ToileGraphe(QWidget):
         valides = np.isfinite(x) & np.isfinite(y) & np.isfinite(z)
         try:
             axes.plot_trisurf(
-                x[valides], y[valides], z[valides], color=SERIES[0], alpha=0.25
+                x[valides], y[valides], z[valides], color=theme.SERIES[0], alpha=0.25
             )
         except (ValueError, RuntimeError):
             self.donnees = _avec_avertissement(

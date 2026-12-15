@@ -20,6 +20,7 @@ import pandas as pd
 
 from medphystools.calculs import ErreurCalcul, calculer
 from medphystools.equations import (
+    COULEUR_TEXTE,
     RESOLUTION_ECRAN,
     EquationIllisible,
     dessiner_equation,
@@ -121,7 +122,11 @@ def _marque_erreur(texte: str, couleur: str) -> str:
 
 
 def _texte_html(
-    texte: str, couleur_erreur: str, resolution: float, taille: float = _TAILLE_TEXTE
+    texte: str,
+    couleur_erreur: str,
+    resolution: float,
+    taille: float = _TAILLE_TEXTE,
+    couleur_texte: str = COULEUR_TEXTE,
 ) -> str:
     """Écrit du texte saisi en HTML : il est échappé, et ses équations sont dessinées."""
     parties: list[str] = []
@@ -131,7 +136,9 @@ def _texte_html(
             html.escape(texte[position : trouve.start()].replace(r"\$", "$"))
         )
         try:
-            image = dessiner_equation(trouve.group(2), taille, resolution)
+            image = dessiner_equation(
+                trouve.group(2), taille, resolution, couleur_texte
+            )
         except EquationIllisible:
             parties.append(_marque_erreur(html.escape(trouve.group(0)), couleur_erreur))
         else:
@@ -146,7 +153,10 @@ def _texte_html(
 
 
 def _lignes_html(
-    morceaux: list[Morceau], couleur_erreur: str, resolution: float
+    morceaux: list[Morceau],
+    couleur_erreur: str,
+    resolution: float,
+    couleur_texte: str = COULEUR_TEXTE,
 ) -> list[tuple[str | None, str]]:
     """Découpe une note en lignes : (début saisi de la ligne, reste en HTML).
 
@@ -168,7 +178,10 @@ def _lignes_html(
         else:
             lignes[-1] = (
                 debut,
-                reste + _texte_html(premier, couleur_erreur, resolution),
+                reste
+                + _texte_html(
+                    premier, couleur_erreur, resolution, couleur_texte=couleur_texte
+                ),
             )
         lignes.extend((suivant, "") for suivant in suivants)
     return lignes
@@ -178,10 +191,12 @@ def note_en_html(
     morceaux: list[Morceau],
     couleur_erreur: str = "#a4372a",
     resolution: float = RESOLUTION_ECRAN,
+    couleur_texte: str = COULEUR_TEXTE,
 ) -> str:
     """Assemble une note en HTML : le texte saisi ne peut pas être pris pour une mise en forme.
 
     `resolution` est celle du dessin des équations : celle de l'écran, ou de l'impression.
+    `couleur_texte` est celle des équations, pour qu'elles se lisent sur un fond sombre.
     """
     parties: list[str] = []
     texte: list[str] = []
@@ -193,7 +208,9 @@ def note_en_html(
             )
             texte.clear()
 
-    for debut, reste in _lignes_html(morceaux, couleur_erreur, resolution):
+    for debut, reste in _lignes_html(
+        morceaux, couleur_erreur, resolution, couleur_texte
+    ):
         titre = TITRE.match(debut) if debut else None
         if titre is not None and (titre.group(2).strip() or reste):
             # Le titre a ses marges : une ligne vide juste avant ferait double emploi.
@@ -202,12 +219,21 @@ def note_en_html(
             fermer_texte()
             niveau = len(titre.group(1))
             contenu = _texte_html(
-                titre.group(2), couleur_erreur, resolution, _TAILLES_TITRES[niveau]
+                titre.group(2),
+                couleur_erreur,
+                resolution,
+                _TAILLES_TITRES[niveau],
+                couleur_texte,
             )
             parties.append(
                 f'<div style="{_STYLES_TITRES[niveau]}">{contenu}{reste}</div>'
             )
         else:
-            texte.append(_texte_html(debut or "", couleur_erreur, resolution) + reste)
+            texte.append(
+                _texte_html(
+                    debut or "", couleur_erreur, resolution, couleur_texte=couleur_texte
+                )
+                + reste
+            )
     fermer_texte()
     return "".join(parties)

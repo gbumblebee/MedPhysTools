@@ -15,7 +15,7 @@ _LONGUEUR_MAX = 500
 RESOLUTION_ECRAN = 96.0
 RESOLUTION_IMPRESSION = 300.0
 _POINTS_PAR_POUCE = 72
-_COULEUR = "#1f2933"
+COULEUR_TEXTE = "#1f2933"
 
 
 class EquationIllisible(ValueError):
@@ -37,12 +37,17 @@ class ImageEquation:
 
 @lru_cache(maxsize=256)
 def dessiner_equation(
-    formule: str, taille: float = 10.0, resolution: float = RESOLUTION_ECRAN
+    formule: str,
+    taille: float = 10.0,
+    resolution: float = RESOLUTION_ECRAN,
+    couleur: str = COULEUR_TEXTE,
 ) -> ImageEquation:
     """Dessine une formule, sans ses `$`, à la taille de texte donnée en points.
 
     Sur écran, Qt réduit les images sans les lisser, ce qui rend les indices illisibles : il
     faut y dessiner à la résolution réelle de l'écran, pour afficher l'image pixel pour pixel.
+
+    `couleur` est celle du texte autour : claire sur un écran en thème sombre.
 
     Lève `EquationIllisible` si mathtext ne la comprend pas.
     """
@@ -69,7 +74,7 @@ def dessiner_equation(
         )
         FigureCanvasAgg(figure)
         figure.text(
-            0, profondeur / hauteur, texte, fontproperties=police, color=_COULEUR
+            0, profondeur / hauteur, texte, fontproperties=police, color=couleur
         )
         sortie = io.BytesIO()
         figure.savefig(sortie, dpi=resolution, format="png", transparent=True)

@@ -57,6 +57,7 @@ from PySide6.QtWidgets import (
 from medphystools.archive import Archive
 from medphystools.edition import Grandeur, nom_libre, suggerer_nom
 from medphystools.fichiers import ETATS_ALERTE
+from medphystools.interface import theme
 from medphystools.interface.messages import message_erreur
 from medphystools.interface.onglet_fichiers import LienFichier
 from medphystools.interface.onglets import EditeurOnglet, declarer_onglet
@@ -64,7 +65,6 @@ from medphystools.interface.photos import message_etat
 from medphystools.interface.pieces import ajouter_chemin_fichier, chemins_deposes
 from medphystools.interface.ramasse_miettes import assurer_ramasse_miettes_principal
 from medphystools.interface.texte_en_grand import afficher_en_grand_colonne
-from medphystools.interface.theme import ALERTE
 from medphystools.page import (
     Copie,
     Fichier,
@@ -713,7 +713,7 @@ class EditeurDicom(EditeurOnglet):
     def _element_etat(cls, etat: str) -> QTableWidgetItem:
         element = cls._element(etat)
         if etat in ETATS_ALERTE:
-            element.setForeground(QColor(ALERTE))
+            element.setForeground(QColor(theme.ALERTE))
             element.setToolTip(message_etat(etat))
         return element
 

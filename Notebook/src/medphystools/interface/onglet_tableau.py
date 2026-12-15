@@ -59,6 +59,7 @@ from medphystools.incertitudes import (
     repetitions,
     sans_composante_par_defaut,
 )
+from medphystools.interface import theme
 from medphystools.interface.import_personnalise import ImportPersonnalise
 from medphystools.interface.messages import message_erreur
 from medphystools.interface.onglet_scalaires import (
@@ -69,7 +70,6 @@ from medphystools.interface.onglet_scalaires import (
 )
 from medphystools.interface.onglets import EditeurOnglet, declarer_onglet
 from medphystools.interface.texte_en_grand import afficher_en_grand
-from medphystools.interface.theme import FOND
 from medphystools.page import (
     ColonneCalculee,
     ColonneDate,
@@ -1079,7 +1079,7 @@ class EditeurTableau(ImportPersonnalise, EditeurOnglet):
                     continue
                 element = QTableWidgetItem(textes.get(i, ""))
                 element.setFlags(element.flags() & ~Qt.ItemFlag.ItemIsEditable)
-                element.setBackground(QColor(FOND))
+                element.setBackground(QColor(theme.FOND))
                 self.grille.setItem(i, j, element)
         self._chargement = chargement
 
@@ -1227,7 +1227,7 @@ class EditeurTableau(ImportPersonnalise, EditeurOnglet):
             )
             for i, texte in enumerate(textes):
                 element = QTableWidgetItem(texte)
-                element.setBackground(QColor(FOND))
+                element.setBackground(QColor(theme.FOND))
                 element.setToolTip(colonne.formule)
                 self.configuration_calculee.setItem(i, j, element)
             for rang, (valeur, u) in enumerate(
@@ -1240,7 +1240,7 @@ class EditeurTableau(ImportPersonnalise, EditeurOnglet):
                     "—" if valeur is None else f"{valeur:.6g} ± {_K_AFFICHE * u:.2g}"
                 )
                 element = QTableWidgetItem(texte)
-                element.setBackground(QColor(FOND))
+                element.setBackground(QColor(theme.FOND))
                 self.grille_calculee.setItem(ligne, j, element)
 
     # --- Import -----------------------------------------------------------------------

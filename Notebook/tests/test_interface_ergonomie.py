@@ -104,7 +104,7 @@ def libelles(menus_ouverts) -> list[str]:
 
 def test_les_informations_sont_repliees_par_defaut(espace):
     assert espace.bloc_informations.isHidden()
-    assert espace.bouton_informations.text() == "Afficher les informations"
+    assert not espace.onglets.infos_affichees()
     assert espace.champ_titre.text() == "CQ"
 
 

@@ -976,6 +976,9 @@ class EditeurScalaires(ImportPersonnalise, EditeurOnglet):
 
         self.conteneur = QFrame()
         self.grille = QGridLayout(self.conteneur)
+        # Serrée en largeur : la ligne doit tenir à côté de la barre d'onglets.
+        self.grille.setHorizontalSpacing(4)
+        self.grille.setContentsMargins(3, 9, 3, 9)
         for colonne, titre in enumerate(
             (
                 "Nature",

@@ -47,6 +47,7 @@ from medphystools.equations import RESOLUTION_ECRAN
 from medphystools.gabarit import Gabarit
 from medphystools.graphes import empreinte_tableau, tableaux_tracables
 from medphystools.importation import Grille
+from medphystools.interface import theme
 from medphystools.interface.messages import message_erreur
 from medphystools.interface.photos import (
     BandePhotos,
@@ -279,6 +280,7 @@ class EditeurNotes(EditeurOnglet):
         self.bouton_apercu.setCheckable(True)
         self.bouton_apercu.setToolTip("Montre les valeurs à la place des tags {{nom}}")
         self.bouton_apercu.toggled.connect(self._basculer_apercu)
+        theme.annonceur().change.connect(self._sur_changement_de_theme)
         self.insertion = QComboBox()
         self.insertion.setToolTip("Insère une valeur de la page, qui se mettra à jour")
         self.insertion.activated.connect(self._inserer_choix)
@@ -410,12 +412,18 @@ class EditeurNotes(EditeurOnglet):
             self.texte.toPlainText(), self.page, self._lire_tableau
         )
         return note_en_html(
-            morceaux, resolution=RESOLUTION_ECRAN * self.devicePixelRatioF()
+            morceaux,
+            couleur_erreur=theme.ALERTE,
+            resolution=RESOLUTION_ECRAN * self.devicePixelRatioF(),
+            couleur_texte=theme.TEXTE,
         )
 
     def _actualiser_apercu(self) -> None:
         if self.bouton_apercu.isChecked():
             self.apercu.setHtml(self.rendu_html())
+
+    def _sur_changement_de_theme(self, _nom: str) -> None:
+        self._actualiser_apercu()
 
     def _basculer_apercu(self, actif: bool) -> None:
         self.texte.setVisible(not actif)
@@ -607,6 +615,11 @@ def retirer_onglet_declare(nom_type: str) -> None:
 def types_disponibles() -> list[DeclarationOnglet]:
     """Liste les types d'onglets qu'on peut ajouter à une page."""
     return list(_DECLARATIONS.values())
+
+
+def types_connus() -> set[str]:
+    """Les noms des types d'onglets déclarés, pour leur associer un logo."""
+    return set(_DECLARATIONS)
 
 
 def creer_onglet(nom_type: str, identifiant: str) -> Onglet:

@@ -33,7 +33,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from medphystools.interface.theme import SERIES, SURFACE, TEXTE, TEXTE_DISCRET
+from medphystools.interface import theme
 from medphystools.outils_image import (
     AnnotationImage,
     Profil,
@@ -114,30 +114,44 @@ class GrapheProfils(QWidget):
         )
         from matplotlib.figure import Figure  # noqa: PLC0415
 
-        self.figure = Figure(figsize=(4.0, 2.6), facecolor=SURFACE, layout="tight")
+        self.figure = Figure(
+            figsize=(4.0, 2.6), facecolor=theme.SURFACE, layout="tight"
+        )
         self.toile = FigureCanvasQTAgg(self.figure)
         self.toile.setMinimumHeight(160)
         disposition = QVBoxLayout(self)
         disposition.setContentsMargins(0, 0, 0, 0)
         disposition.addWidget(self.toile)
+        self.profils: list[Profil] = []
         self.tracer([])
+        theme.annonceur().change.connect(self._sur_changement_de_theme)
+
+    def _sur_changement_de_theme(self, _nom: str) -> None:
+        self.tracer(self.profils)
 
     def tracer(self, profils: Sequence[Profil]) -> None:
+        self.profils = list(profils)
         self.figure.clear()
+        self.figure.set_facecolor(theme.SURFACE)
         axe = self.figure.add_subplot()
-        axe.tick_params(labelsize=8, colors=TEXTE_DISCRET)
+        axe.set_facecolor(theme.SURFACE)
+        axe.tick_params(labelsize=8, colors=theme.TEXTE_DISCRET)
+        for bord in axe.spines.values():
+            bord.set_color(theme.BORDURE)
         for rang, un in enumerate(profils):
             axe.plot(
                 un.distance_mm,
                 un.valeurs,
                 label=un.nom,
-                color=SERIES[rang % len(SERIES)],
+                color=theme.SERIES[rang % len(theme.SERIES)],
             )
-        axe.set_xlabel("Distance (mm)", fontsize=8, color=TEXTE)
+        axe.set_xlabel("Distance (mm)", fontsize=8, color=theme.TEXTE)
         unites = sorted({un.unite for un in profils if un.unite})
-        axe.set_ylabel(" / ".join(unites) or "Valeur", fontsize=8, color=TEXTE)
+        axe.set_ylabel(" / ".join(unites) or "Valeur", fontsize=8, color=theme.TEXTE)
         if profils:
-            axe.legend(fontsize=7)
+            legende = axe.legend(fontsize=7, facecolor=theme.SURFACE)
+            for texte in legende.get_texts():
+                texte.set_color(theme.TEXTE)
         self.toile.draw_idle()
 
 

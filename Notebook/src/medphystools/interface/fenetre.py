@@ -6,7 +6,7 @@ from datetime import date
 from pathlib import Path
 
 from PySide6.QtCore import QDate, Qt, Signal
-from PySide6.QtGui import QAction, QCloseEvent, QKeySequence
+from PySide6.QtGui import QAction, QActionGroup, QCloseEvent, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
     QDateEdit,
@@ -35,12 +35,15 @@ from medphystools.archive import (
 )
 from medphystools.disque import chemin_affichable
 from medphystools.export import EstimationExport, estimer_export
+from medphystools.interface import theme
 from medphystools.interface.espace_archive import EspaceArchive
 from medphystools.interface.espace_saisie import EspaceSaisie
 from medphystools.interface.preferences import (
     derniere_archive,
     memoriser_derniere_archive,
+    memoriser_theme,
 )
+from medphystools.interface.theme import appliquer_theme
 
 # Erreurs attendues à l'ouverture ou à la création d'une archive : on les explique à
 # l'utilisateur. Les autres sont de vrais défauts du logiciel et doivent rester visibles.
@@ -256,6 +259,23 @@ class FenetrePrincipale(QMainWindow):
         self.action_quitter.setShortcut(QKeySequence.StandardKey.Quit)
         self.action_quitter.triggered.connect(self.close)
         menu.addAction(self.action_quitter)
+
+        affichage = self.menuBar().addMenu("&Affichage")
+        groupe = QActionGroup(self)
+        self.actions_theme: dict[str, QAction] = {}
+        for nom, libelle in theme.NOMS_THEMES.items():
+            action = QAction(f"Thème {libelle.lower()}", self, checkable=True)
+            action.setChecked(nom == theme.NOM)
+            action.triggered.connect(lambda _coche=False, n=nom: self.choisir_theme(n))
+            groupe.addAction(action)
+            affichage.addAction(action)
+            self.actions_theme[nom] = action
+
+    def choisir_theme(self, nom: str) -> None:
+        """Change le thème de toute l'application, et le retient pour la prochaine fois."""
+        appliquer_theme(QApplication.instance(), nom)
+        memoriser_theme(nom)
+        self.actions_theme[nom].setChecked(True)
 
     def afficher_erreur(self, message: str) -> None:
         """Explique une erreur à l'utilisateur."""

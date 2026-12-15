@@ -11,6 +11,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 from PySide6.QtCore import QDateTime, Qt, QTimer, Signal
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QComboBox,
     QDateTimeEdit,
@@ -26,7 +27,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QRadioButton,
     QStackedWidget,
-    QTabWidget,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -64,8 +65,11 @@ from medphystools.interface import (  # noqa: F401 - déclarent leur type d'ongl
     onglet_fichiers,
     onglet_graphes,
     onglet_tableau,
+    theme,
 )
+from medphystools.interface.barre_onglets import LARGEUR_ENTREE, OngletsLateraux
 from medphystools.interface.dialogue_gabarit import DialogueGabarit
+from medphystools.interface.icones import icone
 from medphystools.interface.messages import message_erreur
 from medphystools.interface.onglet_calculs import EditeurCalculs, choisir_decroissance
 from medphystools.interface.onglet_scalaires import EditeurScalaires
@@ -76,6 +80,7 @@ from medphystools.interface.onglets import (
     TableauPropose,
     creer_editeur,
     creer_onglet,
+    types_connus,
     types_disponibles,
 )
 from medphystools.interface.pieces import PiecesDeLaPage
@@ -115,6 +120,17 @@ def _remplir_liste_machines(
     liste.addItem("")
     liste.addItems(archive.configuration.machines)
     liste.setCurrentText(machine or "")
+
+
+def bouton_logo(logo: str, bulle: str) -> QToolButton:
+    """Un bouton réduit à son logo, expliqué par une info-bulle."""
+    bouton = QToolButton()
+    bouton.setObjectName("logo")
+    bouton.setProperty("logo", logo)  # Le thème redessine le logo à ses couleurs.
+    bouton.setIcon(icone(logo, theme.TEXTE_DISCRET))
+    bouton.setToolTip(bulle)
+    bouton.setAutoRaise(True)
+    return bouton
 
 
 def _creer_liste_machines() -> QComboBox:
@@ -357,6 +373,7 @@ class EspaceSaisie(QWidget):
         self.pile.addWidget(self.vide)
         self.pile.addWidget(self.edition)
         disposition = QVBoxLayout(self)
+        disposition.setContentsMargins(0, 0, 0, 0)
         disposition.addWidget(self.pile)
 
     def _creer_edition(self) -> QWidget:
@@ -373,7 +390,7 @@ class EspaceSaisie(QWidget):
         self.reste.setTextFormat(Qt.TextFormat.PlainText)
         self.reste.setVisible(False)
 
-        self.bouton_nouvelle = QPushButton("Nouvelle page…")
+        self.bouton_nouvelle = bouton_logo("nouvelle", "Nouvelle page…")
         self.bouton_nouvelle.clicked.connect(self.demander_nouvelle_page)
         self.bouton_valider = QPushButton("Valider la page…")
         self.bouton_valider.setObjectName("principal")
@@ -381,25 +398,33 @@ class EspaceSaisie(QWidget):
         self.bouton_corriger = QPushButton("Enregistrer la correction…")
         self.bouton_corriger.setObjectName("principal")
         self.bouton_corriger.clicked.connect(self.demander_correction)
-        self.bouton_annuler = QPushButton("Annuler les modifications")
+        self.bouton_annuler = bouton_logo(
+            "annuler", "Annuler les modifications : revenir à la version enregistrée"
+        )
         self.bouton_annuler.clicked.connect(self.annuler_modifications)
-
-        ligne_haut = QHBoxLayout()
-        self.bouton_fiche = QPushButton("Voir la fiche")
-        self.bouton_fiche.setToolTip("Vue d'ensemble de la page, dans l'espace Archive")
+        self.bouton_fiche = bouton_logo(
+            "fiche", "Voir la fiche : vue d'ensemble de la page, dans l'espace Archive"
+        )
         self.bouton_fiche.clicked.connect(self.demander_fiche)
-        self.bouton_gabarit = QPushButton("Créer un gabarit…")
-        self.bouton_gabarit.setToolTip(
+        self.bouton_plus = bouton_logo("menu", "Autres actions")
+        self.bouton_plus.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.menu_plus = QMenu(self.bouton_plus)
+        self.action_gabarit = self.menu_plus.addAction("Créer un gabarit…")
+        self.action_gabarit.setToolTip(
             "Crée un gabarit à partir de cette page, en choisissant ses variables"
         )
-        self.bouton_gabarit.clicked.connect(self.demander_gabarit)
+        self.action_gabarit.triggered.connect(self.demander_gabarit)
+        self.bouton_plus.setMenu(self.menu_plus)
+
+        ligne_haut = QHBoxLayout()
         ligne_haut.addWidget(self.identifiant, stretch=1)
-        ligne_haut.addWidget(self.bouton_fiche)
-        ligne_haut.addWidget(self.bouton_gabarit)
         ligne_haut.addWidget(self.bouton_annuler)
+        ligne_haut.addWidget(self.bouton_fiche)
+        ligne_haut.addWidget(self.bouton_nouvelle)
+        ligne_haut.addWidget(self.bouton_plus)
+        ligne_haut.addSpacing(6)
         ligne_haut.addWidget(self.bouton_corriger)
         ligne_haut.addWidget(self.bouton_valider)
-        ligne_haut.addWidget(self.bouton_nouvelle)
 
         self.champ_titre = QLineEdit()
         self.champ_description = QLineEdit()
@@ -424,24 +449,28 @@ class EspaceSaisie(QWidget):
         self.formulaire.addRow("Tags", self.champ_tags)
 
         self.bloc_informations = QWidget()
-        self.bloc_informations.setLayout(self.formulaire)
-        self.bouton_informations = QPushButton("Masquer les informations")
-        self.bouton_informations.setCheckable(True)
-        self.bouton_informations.toggled.connect(self._replier_informations)
-        # Repliées d'emblée : elles se remplissent à la création, et les onglets gardent la place.
-        self.bouton_informations.setChecked(True)
+        disposition_informations = QVBoxLayout(self.bloc_informations)
+        disposition_informations.addLayout(self.formulaire)
+        disposition_informations.addStretch()
 
-        self.onglets = QTabWidget()
-        self.onglets.setMovable(True)
-        self.onglets.setTabsClosable(True)
+        # Les onglets sont à gauche ; « Infos » en tête montre les informations de la page.
+        self.onglets = OngletsLateraux()
+        self.onglets.definir_infos(self.bloc_informations)
+        self.bouton_informations = self.onglets.entree_infos
         self.onglets.tabBar().tabMoved.connect(self._sur_modification)
         self.onglets.tabCloseRequested.connect(self.demander_retrait_onglet)
         self.onglets.tabBarDoubleClicked.connect(self.demander_renommage_onglet)
-        self.bouton_ajouter = QPushButton("Ajouter un onglet")
+        self.bouton_ajouter = bouton_logo("plus", "Ajouter un onglet")
+        self.bouton_ajouter.setText("Ajouter")
+        self.bouton_ajouter.setToolButtonStyle(
+            Qt.ToolButtonStyle.ToolButtonTextUnderIcon
+        )
+        self.bouton_ajouter.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.bouton_ajouter.setFixedWidth(LARGEUR_ENTREE)
         self.menu_ajouter = QMenu(self.bouton_ajouter)
         self.menu_ajouter.aboutToShow.connect(self._remplir_menu_ajouter)
         self.bouton_ajouter.setMenu(self.menu_ajouter)
-        self.onglets.setCornerWidget(self.bouton_ajouter)
+        self.onglets.ajouter_en_bas(self.bouton_ajouter)
 
         self.champ_titre.textEdited.connect(self._sur_modification)
         self.champ_description.textEdited.connect(self._sur_modification)
@@ -449,23 +478,26 @@ class EspaceSaisie(QWidget):
         self.champ_date.dateTimeChanged.connect(self._sur_modification)
         self.champ_machine.currentTextChanged.connect(self._sur_modification)
 
-        ligne_haut.insertWidget(1, self.bouton_informations)
-
         edition = QWidget()
         disposition = QVBoxLayout(edition)
         disposition.addLayout(ligne_haut)
         disposition.addWidget(self.etat)
         disposition.addWidget(self.reste)
-        disposition.addWidget(self.bloc_informations)
         disposition.addWidget(self.onglets, stretch=1)
+        self._creer_raccourcis(edition)
         return edition
 
-    def _replier_informations(self, replie: bool) -> None:
-        """Laisse toute la hauteur aux onglets, par exemple pour un grand tableau."""
-        self.bloc_informations.setVisible(not replie)
-        self.bouton_informations.setText(
-            "Afficher les informations" if replie else "Masquer les informations"
-        )
+    def _creer_raccourcis(self, edition: QWidget) -> None:
+        """Ctrl+I montre les informations, Ctrl+1 à Ctrl+9 les onglets dans l'ordre."""
+        infos = QShortcut(QKeySequence("Ctrl+I"), edition)
+        infos.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        infos.activated.connect(self.onglets.afficher_infos)
+        for rang in range(1, 10):
+            raccourci = QShortcut(QKeySequence(f"Ctrl+{rang}"), edition)
+            raccourci.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+            raccourci.activated.connect(
+                lambda position=rang - 1: self.onglets.setCurrentIndex(position)
+            )
 
     # --- Dialogues : isolés ici pour pouvoir les remplacer dans les tests --------------
 
@@ -690,7 +722,8 @@ class EspaceSaisie(QWidget):
             editeur.import_avec_tableau.connect(self._importer_dans_un_nouveau_tableau)
         if isinstance(editeur, EditeurTableau):
             editeur.decroissance_demandee.connect(self.demander_decroissance_colonne)
-        self.onglets.addTab(editeur, onglet.titre or onglet.type)
+        logo = onglet.type if onglet.type in types_connus() else "inconnu"
+        self.onglets.addTab(editeur, onglet.titre or onglet.type, logo)
         return editeur
 
     def demander_decroissance_colonne(self, colonne: str) -> bool:
@@ -877,9 +910,11 @@ class EspaceSaisie(QWidget):
         incompletes = self.saisies_incompletes()
         for editeur in self.editeurs():
             editeur.noter_saisies_incompletes(incompletes)
+            self.onglets.noter_alerte(editeur, bool(editeur.erreurs()))
         self.bouton_valider.setVisible(brouillon)
         self.bouton_corriger.setVisible(not brouillon)
-        self.bouton_annuler.setVisible(not brouillon)
+        # Annuler n'apparaît que s'il y a quelque chose à annuler.
+        self.bouton_annuler.setVisible(not brouillon and attente)
         self.bouton_corriger.setEnabled(attente and erreur is None and not incompletes)
         self.bouton_annuler.setEnabled(attente)
         self.bouton_valider.setEnabled(erreur is None and not incompletes)

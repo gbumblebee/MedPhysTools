@@ -56,12 +56,28 @@ def derniere_archive() -> Path | None:
     return Path(chemin) if isinstance(chemin, str) and chemin else None
 
 
-def memoriser_derniere_archive(chemin: str) -> None:
-    """Retient la dernière archive ouverte. Un échec d'écriture est sans conséquence."""
-    contenu = _lire() | {"derniere_archive": chemin}
+def _retenir(cle: str, valeur: str) -> None:
+    """Écrit une préférence. Un échec d'écriture est sans conséquence."""
+    contenu = _lire() | {cle: valeur}
     try:
         dossier = dossier_preferences()
         dossier.mkdir(parents=True, exist_ok=True)
         ecrire_atomique(dossier / "preferences.toml", tomli_w.dumps(contenu))
     except OSError:
         return
+
+
+def memoriser_derniere_archive(chemin: str) -> None:
+    """Retient la dernière archive ouverte."""
+    _retenir("derniere_archive", chemin)
+
+
+def theme_choisi() -> str:
+    """Le thème retenu par l'utilisateur : « clair » par défaut."""
+    choisi = _lire().get("theme")
+    return choisi if choisi in ("clair", "sombre") else "clair"
+
+
+def memoriser_theme(nom: str) -> None:
+    """Retient le thème choisi."""
+    _retenir("theme", nom)

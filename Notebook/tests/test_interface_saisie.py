@@ -4,8 +4,9 @@ import json
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
-from PySide6.QtCore import QDateTime
-from PySide6.QtWidgets import QComboBox
+from PySide6.QtCore import QDateTime, QEvent, QPointF, Qt
+from PySide6.QtGui import QKeySequence, QMouseEvent, QShortcut
+from PySide6.QtWidgets import QApplication, QComboBox
 
 from medphystools import Archive
 from medphystools.depot import Depot
@@ -16,6 +17,7 @@ from medphystools.edition import (
     nouvel_id_onglet,
     nouvelle_page,
 )
+from medphystools.interface.barre_onglets import ACTION_RENOMMER, ACTION_RETIRER
 from medphystools.interface.espace_saisie import (
     DescriptionPage,
     DialogueNouvellePage,
@@ -217,7 +219,8 @@ def test_ouvrir_une_page_ne_laisse_aucun_widget_en_trop(ouverte):
     hors_onglets = [
         liste
         for liste in ouverte.edition.findChildren(QComboBox)
-        if not ouverte.onglets.isAncestorOf(liste)
+        if not ouverte.onglets.pile.isAncestorOf(liste)
+        or ouverte.bloc_informations.isAncestorOf(liste)
     ]
     assert hors_onglets == [ouverte.champ_machine]
 
@@ -499,19 +502,19 @@ def test_un_nouvel_id_d_onglet_n_est_jamais_deja_pris():
     assert nouvel_id_onglet(()) == "onglet_1"
 
 
-def test_replier_les_informations_laisse_la_place_aux_onglets(ouverte, qtbot):
+def test_les_informations_sont_un_onglet_qui_ne_prend_pas_de_hauteur(ouverte, qtbot):
     ouverte.resize(1200, 800)
     ouverte.show()
     qtbot.waitExposed(ouverte)
     assert ouverte.bloc_informations.isHidden()
-    assert ouverte.bouton_informations.text() == "Afficher les informations"
+    assert ouverte.bouton_informations.text() == "Infos"
     hauteur = ouverte.onglets.height()
     ouverte.bouton_informations.click()
     qtbot.wait(20)
     assert not ouverte.bloc_informations.isHidden()
-    assert ouverte.onglets.height() < hauteur
-    assert ouverte.bouton_informations.text() == "Masquer les informations"
-    ouverte.bouton_informations.click()
+    assert ouverte.onglets.height() == hauteur
+    assert ouverte.onglets.infos_affichees()
+    ouverte.onglets.setCurrentIndex(0)
     assert ouverte.bloc_informations.isHidden()
 
 
@@ -1103,3 +1106,142 @@ def test_une_reprise_recharge_la_page_ouverte(fenetre, arc, qtbot, monkeypatch):
     assert saisie.champ_titre.text() == "Modifié à la main"
     assert saisie.enregistrer_maintenant()
     assert arc.lire_page(saisie.page.id).titre == "Modifié à la main"
+
+
+# --- Barre d'onglets à gauche ---------------------------------------------------------
+
+
+def test_une_page_s_ouvre_sur_son_premier_onglet_et_non_sur_les_infos(ouverte):
+    assert not ouverte.onglets.infos_affichees()
+    assert ouverte.onglets.currentWidget() is ouverte.onglets.widget(0)
+    assert ouverte.onglets.count() == len(ouverte.page.onglets)
+
+
+def test_chaque_onglet_porte_le_logo_de_son_type(ouverte):
+    ouverte.ajouter_onglet("tableau")
+    ouverte.ajouter_onglet("graphes")
+    barre = ouverte.onglets.tabBar()
+    assert [barre.logo(i) for i in range(barre.count())] == [
+        "notes",
+        "tableau",
+        "graphes",
+    ]
+
+
+def test_un_type_inconnu_a_un_logo_de_secours(page_avec_onglet_inconnu):
+    barre = page_avec_onglet_inconnu.onglets.tabBar()
+    assert "inconnu" in [barre.logo(i) for i in range(barre.count())]
+
+
+def test_le_nom_complet_d_un_onglet_s_affiche_au_survol(ouverte):
+    ouverte.demander_renommage_onglet(0)
+    assert ouverte.onglets.tabBar().tabToolTip(0) == "Renommé"
+
+
+def test_les_infos_se_quittent_en_cliquant_l_onglet_deja_courant(ouverte):
+    ouverte.onglets.afficher_infos()
+    assert ouverte.onglets.currentWidget() is ouverte.bloc_informations
+    ouverte.onglets.tabBar().tabBarClicked.emit(0)
+    assert not ouverte.onglets.infos_affichees()
+    assert ouverte.onglets.currentWidget() is ouverte.onglets.widget(0)
+
+
+def test_un_onglet_deplace_garde_son_contenu_et_son_logo(page_a_trois_onglets):
+    espace = page_a_trois_onglets
+    premier = espace.onglets.widget(0)
+    logo = espace.onglets.tabBar().logo(0)
+    espace.onglets.tabBar().moveTab(0, 2)
+    assert espace.onglets.widget(2) is premier
+    assert espace.onglets.tabBar().logo(2) == logo
+    espace.onglets.setCurrentIndex(2)
+    assert espace.onglets.pile.currentWidget() is premier
+
+
+def test_glisser_un_onglet_a_la_souris_le_deplace(page_a_trois_onglets, qtbot):
+    espace = page_a_trois_onglets
+    espace.resize(1000, 700)
+    espace.show()
+    qtbot.waitExposed(espace)
+    barre = espace.onglets.tabBar()
+    premier = espace.onglets.widget(0)
+    depart = barre.tabRect(0).center()
+    arrivee = barre.tabRect(2).center()
+    qtbot.mousePress(barre, Qt.MouseButton.LeftButton, pos=depart)
+    QApplication.sendEvent(
+        barre,
+        QMouseEvent(
+            QEvent.Type.MouseMove,
+            QPointF(arrivee),
+            QPointF(barre.mapToGlobal(arrivee)),
+            Qt.MouseButton.NoButton,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+        ),
+    )
+    qtbot.mouseRelease(barre, Qt.MouseButton.LeftButton, pos=arrivee)
+    assert espace.onglets.widget(2) is premier
+    espace.enregistrer_maintenant()
+    assert [o.id for o in relue(espace).onglets][2] == premier.valeur().id
+
+
+def test_le_clic_droit_renomme_ou_retire_un_onglet(page_a_trois_onglets):
+    espace = page_a_trois_onglets
+    menu = espace.onglets.tabBar().menu_onglet(1)
+    actions = {a.text(): a for a in menu.actions() if a.text()}
+    assert set(actions) == {ACTION_RENOMMER, ACTION_RETIRER}
+    actions[ACTION_RENOMMER].trigger()
+    assert espace.onglets.tabText(1) == "Renommé"
+    actions[ACTION_RETIRER].trigger()
+    assert espace.onglets.count() == 2
+    assert "Renommé" not in [espace.onglets.tabText(i) for i in range(2)]
+
+
+def test_retirer_le_dernier_onglet_montre_les_infos(ouverte):
+    assert ouverte.demander_retrait_onglet(0)
+    assert ouverte.onglets.count() == 0
+    assert ouverte.onglets.infos_affichees()
+
+
+def test_un_onglet_incomplet_porte_un_point_d_alerte(ouverte, monkeypatch):
+    ouverte.ajouter_onglet("tableau")
+    incomplet = ouverte.onglets.widget(1)
+    monkeypatch.setattr(incomplet, "erreurs", lambda: ["une valeur manque"])
+    ouverte._actualiser_etat()
+    assert ouverte.onglets.en_alerte(1)
+    assert not ouverte.onglets.en_alerte(0)
+    monkeypatch.setattr(incomplet, "erreurs", lambda: [])
+    ouverte._actualiser_etat()
+    assert not ouverte.onglets.en_alerte(1)
+
+
+def raccourci(espace, touches):
+    sequence = QKeySequence(touches)
+    return next(
+        r for r in espace.edition.findChildren(QShortcut) if r.key() == sequence
+    )
+
+
+def test_ctrl_chiffre_change_d_onglet_et_ctrl_i_montre_les_infos(ouverte):
+    ouverte.ajouter_onglet("tableau")
+    ouverte.onglets.setCurrentIndex(0)
+    raccourci(ouverte, "Ctrl+2").activated.emit()
+    assert ouverte.onglets.currentIndex() == 1
+    raccourci(ouverte, "Ctrl+I").activated.emit()
+    assert ouverte.onglets.infos_affichees()
+    raccourci(ouverte, "Ctrl+1").activated.emit()
+    assert ouverte.onglets.currentWidget() is ouverte.onglets.widget(0)
+    raccourci(ouverte, "Ctrl+9").activated.emit()
+    assert ouverte.onglets.currentIndex() == 0
+
+
+def test_creer_un_gabarit_est_dans_le_menu_des_autres_actions(ouverte):
+    assert ouverte.action_gabarit in ouverte.menu_plus.actions()
+    assert ouverte.bouton_plus.menu() is ouverte.menu_plus
+
+
+def test_annuler_n_apparait_que_s_il_y_a_quelque_chose_a_annuler(validee):
+    assert validee.bouton_annuler.isHidden()
+    editeur_notes(validee).texte.setPlainText("Texte corrigé")
+    assert not validee.bouton_annuler.isHidden()
+    validee.bouton_annuler.click()
+    assert validee.bouton_annuler.isHidden()
