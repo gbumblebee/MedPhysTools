@@ -1,0 +1,49 @@
+% Trame du rapport de carte_dose_3d.py : MedPhysAnalysis écrit valeurs.tex à côté.
+\documentclass[a4paper,11pt]{article}
+% Polices : LuaLaTeX lit l'Unicode directement ; pdfLaTeX a besoin de T1 et utf8.
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T1]{fontenc}
+  \usepackage[utf8]{inputenc}
+\fi
+\usepackage[french]{babel}
+% Marges de 2 cm, sans le paquet geometry.
+\setlength{\textwidth}{17cm}\setlength{\oddsidemargin}{-0.04cm}
+\setlength{\textheight}{24.5cm}\setlength{\topmargin}{-1.5cm}
+\input{valeurs}
+\newcommand{\toleranceHomogeneite}{3} % en %, dans la zone centrale
+
+\title{Carte de dose : homogénéité du champ}
+\author{\mptval{analyse.auteur}}
+\date{Analyse du \mptval{analyse.date}}
+\begin{document}
+\maketitle
+
+\section{Identification}
+Page \mptval{page.id} (\mptval{page.titre}), mesure du \mptval{page.date}.
+Script \mptval{script.nom}, version \mptval{script.version}.
+
+\section{Méthode}
+Dose normalisée au centre ; homogénéité = (max $-$ min)/centre dans les
+\mptval{param.zone_centrale_pct} centraux du champ. Carte interpolée
+(\mptval{param.interpolation}) au pas de \mptval{param.pas_mm}.
+
+\section{Résultats}
+\begin{itemize}
+  \item Dose au centre : \mptval{dose_centre} ; dose maximale : \mptval{dose_max}.
+  \item Homogénéité : \mptconforme{homogeneite}{<=}{\toleranceHomogeneite},
+        \mptstatut{homogeneite}{<=}{\toleranceHomogeneite}
+        (tolérance \toleranceHomogeneite{} \%).
+\end{itemize}
+
+\mptfigure[largeur=0.7\linewidth]{surface}
+\mptfigure[largeur=0.75\linewidth]{profils}
+\mptfigure[largeur=0.6\linewidth]{carte}
+\mptfigure[largeur=0.6\linewidth]{isodoses}
+
+\section*{Remarques du physicien}
+\vspace{3cm}
+
+\section*{Traçabilité}
+\mptsources
+\end{document}

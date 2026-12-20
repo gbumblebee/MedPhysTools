@@ -19,7 +19,12 @@ def test_le_tutoriel_s_execute_du_debut_a_la_fin():
     resultat = subprocess.run(
         [sys.executable, "-c", code],
         cwd=DOSSIER,
-        env={**os.environ, "MPLBACKEND": "Agg", "PYTHONPATH": str(DOSSIER)},
+        env={
+            **os.environ,
+            "MPLBACKEND": "Agg",
+            "PYTHONPATH": str(DOSSIER),
+            "PYTHONIOENCODING": "utf-8",  # Windows : console en cp1252 sinon
+        },
         capture_output=True,
         text=True,
         timeout=180,

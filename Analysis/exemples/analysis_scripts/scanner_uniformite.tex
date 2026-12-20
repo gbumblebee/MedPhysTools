@@ -1,0 +1,57 @@
+% Trame du rapport de scanner_uniformite.py : MedPhysAnalysis écrit valeurs.tex à côté.
+\documentclass[a4paper,11pt]{article}
+% Polices : LuaLaTeX lit l'Unicode directement ; pdfLaTeX a besoin de T1 et utf8.
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T1]{fontenc}
+  \usepackage[utf8]{inputenc}
+\fi
+\usepackage[french]{babel}
+% Marges de 2 cm, sans le paquet geometry.
+\setlength{\textwidth}{17cm}\setlength{\oddsidemargin}{-0.04cm}
+\setlength{\textheight}{24.5cm}\setlength{\topmargin}{-1.5cm}
+\input{valeurs}
+% Critères écrits à la main (fantôme d'eau) : à adapter à votre protocole.
+\newcommand{\toleranceEau}{4}       % |HU au centre| <= 4 HU
+\newcommand{\toleranceUniformite}{4} % |écart bord - centre| <= 4 HU
+
+\title{Scanner : uniformité et bruit sur fantôme d'eau}
+\author{\mptval{analyse.auteur}}
+\date{Analyse du \mptval{analyse.date}}
+\begin{document}
+\maketitle
+
+\section{Identification}
+Page \mptval{page.id} (\mptval{page.titre}), mesure du \mptval{page.date}, scanner
+\mptval{page.machine}. Script \mptval{script.nom}, version \mptval{script.version}.
+
+\section{Méthode}
+Coupe analysée : \mptval{param.coupe}, \mptval{param.coupes_moyennees} coupe(s) moyennée(s).
+ROI de \mptval{param.diametre_roi_mm} de diamètre : une au centre et
+\mptval{param.rois_peripheriques} périphériques à \mptval{param.distance_bord_mm} du bord.
+
+\section{Résultats}
+\begin{itemize}
+  \item Nombre CT de l'eau au centre : \mptconformeentre{hu_centre}{-\toleranceEau}{\toleranceEau}
+        (\mptstatutentre{hu_centre}{-\toleranceEau}{\toleranceEau}, tolérance $\pm$\toleranceEau{} HU).
+  \item Uniformité : \mptconformeentre{uniformite}{-\toleranceUniformite}{\toleranceUniformite}
+        (\mptstatutentre{uniformite}{-\toleranceUniformite}{\toleranceUniformite}).
+  \item Bruit au centre : \mptval{bruit}.
+  \item Diamètre du fantôme utilisé : \mptval{diametre_mesure}.
+\end{itemize}
+
+\mpttab{rois}
+
+\mptfigure[largeur=0.6\linewidth]{coupe_rois}
+\mptfigure[largeur=0.6\linewidth]{carte_bruit}
+\mptfigure[largeur=0.75\linewidth]{profil}
+\mptfigure[largeur=0.75\linewidth]{axe_z}
+\mptfigure[largeur=0.7\linewidth]{surface}
+\mptfigure[largeur=0.7\linewidth]{histogramme}
+
+\section*{Remarques du physicien}
+\vspace{3cm}
+
+\section*{Traçabilité}
+\mptsources
+\end{document}

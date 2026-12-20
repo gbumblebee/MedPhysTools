@@ -1,0 +1,55 @@
+% Trame du rapport de scanner_linearite_hu.py : MedPhysAnalysis écrit valeurs.tex à côté.
+\documentclass[a4paper,11pt]{article}
+% Polices : LuaLaTeX lit l'Unicode directement ; pdfLaTeX a besoin de T1 et utf8.
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T1]{fontenc}
+  \usepackage[utf8]{inputenc}
+\fi
+\usepackage[french]{babel}
+% Marges de 2 cm, sans le paquet geometry.
+\setlength{\textwidth}{17cm}\setlength{\oddsidemargin}{-0.04cm}
+\setlength{\textheight}{24.5cm}\setlength{\topmargin}{-1.5cm}
+\input{valeurs}
+
+\title{Scanner : linéarité des nombres CT}
+\author{\mptval{analyse.auteur}}
+\date{Analyse du \mptval{analyse.date}}
+\begin{document}
+\maketitle
+
+\section{Identification}
+Page \mptval{page.id} (\mptval{page.titre}), mesure du \mptval{page.date}, scanner
+\mptval{page.machine}. Script \mptval{script.nom}, version \mptval{script.version}.
+
+\section{Méthode}
+ROI de \mptval{param.diametre_roi_mm} au centre de chaque insert, sur la coupe
+\mptval{param.coupe}. Ajustement HU $\rightarrow$ densité électronique : \mptval{methode}.
+Inserts exclus de l'ajustement : \mptval{exclusions}.
+
+\section{Résultats}
+\begin{itemize}
+  \item Écart maximal au nombre CT nominal : \mptconforme{ecart_max}{<=}{param.tolerance_hu},
+        \mptstatut{ecart_max}{<=}{param.tolerance_hu} (tolérance $\pm$\mptval{param.tolerance_hu}).
+  \item Nombre CT de l'eau tiré de l'ajustement : \mptval{hu_eau}.
+  \item Résidu maximal de l'ajustement : \mptval[valeur]{residu_max}.
+\end{itemize}
+\mptval{conclusion}
+
+\mpttab{inserts}
+
+Détail des ROI :
+\mpttab{rois}
+
+\mptfigure[largeur=0.6\linewidth]{inserts_rois}
+\mptfigure[largeur=0.8\linewidth]{courbe_hu}
+\mptfigure[largeur=0.75\linewidth]{residus}
+\mptfigure[largeur=0.75\linewidth]{ecarts}
+\mptfigure[largeur=0.8\linewidth]{conformite}
+
+\section*{Remarques du physicien}
+\vspace{3cm}
+
+\section*{Traçabilité}
+\mptsources
+\end{document}

@@ -20,6 +20,8 @@ from medphystools.disque import chemin_affichable
 CONTENU_GITIGNORE = """\
 objets/
 corbeille/
+# Dossier de travail de MedPhysAnalysis : analyses pas encore enregistrées.
+analyses_en_cours/
 index.sqlite
 index.sqlite-*
 pages/*/pieces_jointes/

@@ -1,4 +1,7 @@
-"""Refait les logos à partir de `logo.svg` : uv run python outils/generer_logo.py.
+"""Refait les logos à partir de `logo.svg` : uv run python outils/generer_logo.py [dossier].
+
+Sans argument, le dossier est celui des ressources de MedPhysNotebook ; MedPhysAnalysis
+donne le sien (`src/medphysanalysis/interface/ressources`).
 
 L'application lit `logo.png`, le raccourci Windows `logo.ico` et l'application Mac
 `logo.icns`. Pour changer de logo,
@@ -7,6 +10,7 @@ remplacer `logo.svg` puis lancer ce script. Pillow vient avec matplotlib.
 
 import io
 import os
+import sys
 from pathlib import Path
 
 from PIL import Image
@@ -37,14 +41,15 @@ def rendre(moteur: QSvgRenderer, cote: int) -> Image.Image:
 
 
 def main() -> None:
+    dossier = Path(sys.argv[1]) if len(sys.argv) > 1 else DOSSIER
     _application = QGuiApplication([])
-    moteur = QSvgRenderer(str(DOSSIER / "logo.svg"))
+    moteur = QSvgRenderer(str(dossier / "logo.svg"))
     if not moteur.isValid():
         raise SystemExit("logo.svg est illisible.")
-    rendre(moteur, 512).save(DOSSIER / "logo.png")
-    rendre(moteur, 256).save(DOSSIER / "logo.ico", sizes=[(t, t) for t in TAILLES_ICO])
+    rendre(moteur, 512).save(dossier / "logo.png")
+    rendre(moteur, 256).save(dossier / "logo.ico", sizes=[(t, t) for t in TAILLES_ICO])
     # Pillow tire du 1024 px toutes les tailles d'une icône Mac, de 16 à 1024 px.
-    rendre(moteur, 1024).save(DOSSIER / "logo.icns")
+    rendre(moteur, 1024).save(dossier / "logo.icns")
 
 
 if __name__ == "__main__":

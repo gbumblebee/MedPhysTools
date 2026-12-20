@@ -1,0 +1,131 @@
+# Phase 2 — MedPhysAnalysis : découpage en étapes
+
+**État au 2026-12-20 : étapes 0 à 11 codées et testées (27 tests, dont 6 pilotent l'interface
+sans écran) ; étape 12 : guide écrit (`docs/guide-scripts.md`), premier CQ réel à faire.**
+
+Reste à vérifier par l'utilisateur :
+- la compilation des rapports est vérifiée avec TeX Live, choisi par *Fichier >
+  Distribution LaTeX…* ou par `MEDPHYSANALYSIS_LATEX`. Le MiKTeX du système est trop ancien
+  pour `siunitx` ; sans autre distribution, les 2 tests de compilation sont sautés ;
+- l'essai à la main de l'interface sur la démonstration, puis sur un CQ réel.
+
+Choix faits par défaut, à confirmer :
+- motif obligatoire pour chaque point exclu ;
+- enregistrement possible seulement quand tous les contrôles sont cochés et l'auteur donné ;
+- dossier de travail dans l'archive, `analyses_en_cours/`, ignoré par Git (ou `MEDPHYSANALYSIS_CACHE`) ; les analyses enregistrées, avec rapport PDF et figures, sont dans `pages/<id>/pieces_jointes/analyses/` ;
+- une capture annotée faite sur d'autres résultats (paramètres changés depuis) est marquée
+  périmée et n'est ni mise dans le rapport ni enregistrée.
+
+**Objectif :** post-traiter un CQ du cahier avec un script `.py` de l'utilisateur, vérifier ses résultats dans une interface, et ajouter l'analyse et son rapport PDF au cahier.
+
+**Critère de passage :** premier rapport PDF validé manuellement, sur un CQ réel (activimètre), enregistré dans le cahier et rejoué à l'identique.
+
+Référence : [cahier des charges de MedPhysAnalysis](cahier-des-charges.md).
+
+## Règles
+
+- Chaque étape dépend de la précédente, sauf indication contraire.
+- Une étape n'est terminée que si ses critères sont couverts par des tests et si `uv run pytest` et `uv run ruff check .` passent, dans `Analysis/` et dans `Notebook/` quand elle le touche.
+- Le cœur (`medphysanalysis`) se teste sans Qt ; seul `medphysanalysis.interface` importe Qt.
+- MedPhysAnalysis n'écrit dans une archive que des pièces jointes, par l'API du Notebook.
+
+## Étapes
+
+### 0. Socle
+
+**Contenu :** projet `uv` dans `Analysis/`, paquet `medphysanalysis`, dépendance locale vers `medphystools`, configuration ruff et pytest ; dossier `analysis_scripts/` d'exemple avec son dépôt Git ; `analysis_scripts/` ignoré par le dépôt MedPhysTools.
+
+**Validée quand :**
+- `uv run pytest` passe dans `Analysis/` avec un test qui lit une page d'une archive de démonstration ;
+- `import medphysanalysis` ne charge pas Qt.
+
+### 1. Déclaration d'un script
+
+**Contenu :** module `medphysanalysis.script` (types `Cahier`, `Parametre`, `Mesure`, `Texte`, `Tableau`, `Fichier`, `SerieDICOM`, `Exclusion`, `Coupe`, `Resultats`, `Grandeur`, `Graphe`, `Image`) ; lecture d'un script en une description : identité, entrées, paramètres, valeurs par défaut.
+
+**Validée quand :**
+- un script d'exemple donne la description attendue ;
+- un script mal formé (pas de `analyser`, paramètre sans défaut, type inconnu, annotation manquante) est refusé avec un message clair qui nomme l'argument fautif.
+
+### 2. Correspondance des entrées
+
+**Contenu :** recherche des entrées dans une page par nom normalisé ; contrôle de nature et d'unité ; variables compatibles proposées ; bilan trouvée / absente / facultative laissée vide ; assignation manuelle.
+
+**Validée quand :**
+- une page conforme au gabarit est entièrement trouvée ;
+- une unité incompatible est refusée, une unité compatible est convertie ;
+- une entrée obligatoire absente bloque l'exécution.
+
+### 3. Exécution et résultats
+
+**Contenu :** préparation des entrées, chargement frais du script et de ses modules perso, appel de `analyser()`, normalisation des `Resultats`, relevé des modules perso importés ; `executer(...)` en Python.
+
+**Validée quand :**
+- le script d'exemple s'exécute sans interface sur l'archive de démonstration et donne les résultats attendus ;
+- une exclusion change le résultat sans modifier la page ;
+- une erreur du script renvoie sa trace sans casser l'appelant ;
+- une modification d'un module perso est prise en compte à l'exécution suivante.
+
+### 4. Sauvegarde des résultats
+
+**Contenu :** empreinte d'une exécution, `resultats.json` et `resultats.npz`, cache de travail, relecture sans recalcul, explication de ce qui a changé.
+
+**Validée quand :**
+- relire une exécution inchangée ne rappelle pas `analyser()` ;
+- un changement de script, de paramètre ou de donnée d'entrée est détecté et nommé ;
+- un cache supprimé se reconstruit en relançant.
+
+### 5. Archivage dans le cahier
+
+**Contenu :** côté Notebook, une fonction du cœur qui ajoute un dossier de pièces jointes à une page, avec motif automatique sur une page validée ; côté Analysis, écriture du dossier d'analyse (section 9 du cahier des charges) ; rejeu d'une analyse archivée.
+
+**Validée quand :**
+- l'enregistrement ne modifie de la page que sa liste de pièces jointes, et laisse un commit avec motif ;
+- deux enregistrements successifs donnent deux dossiers ;
+- le rejeu redonne les mêmes résultats, et signale une donnée d'entrée corrigée depuis.
+
+### 6. Rapport
+
+**Contenu :** écriture de `valeurs.tex` depuis les `Resultats`, les paramètres, les exclusions et les sources ; bilan des clés ; compilation LuaLaTeX ; export du dossier du rapport.
+
+**Validée quand :**
+- la trame d'exemple compile en PDF ;
+- une clé utilisée par la trame mais absente des résultats est signalée avant compilation.
+
+### 7. Interface : choix, entrées et paramètres
+
+**Contenu :** application Qt, ouverture d'une archive, choix du script et des pages, panneau de correspondance, formulaire de paramètres généré.
+
+**Validée quand :**
+- chaque type de paramètre de la section 4.2 a son composant, testé sans écran ;
+- une entrée absente s'assigne depuis le panneau et l'exécution devient possible.
+
+### 8. Interface : résultats
+
+**Contenu :** onglets grandeurs, tableaux, graphes, figures, images, contrôles, avertissements ; recalcul à la modification d'un paramètre ; relecture depuis le cache.
+
+**Validée quand :** chaque champ de `Resultats` s'affiche, et un changement de paramètre met l'affichage à jour.
+
+### 9. Paramètres interactifs
+
+**Contenu :** exclusion de points sur le tableau et le graphe, avec motif ; choix de coupe dans le visualiseur DICOM du cahier.
+
+**Validée quand :** une exclusion cochée sur le graphe se retrouve dans le masque reçu par le script, et son motif dans `analyse.json`.
+
+### 10. Annotations
+
+**Contenu :** capture annotée des graphes, figures, images et coupes DICOM, avec les outils du cahier ; signalement d'une capture périmée.
+
+**Validée quand :** une capture annotée apparaît dans le rapport et dans le dossier d'analyse.
+
+### 11. Plusieurs pages et suivi de constance
+
+**Contenu :** `ParPage[T]`, `ResultatsPrecedents`, choix de plusieurs pages, enregistrement dans la page la plus récente.
+
+**Validée quand :** un script de constance relit les résultats de trois pages sans relancer leurs calculs.
+
+### 12. Guide et premier CQ réel
+
+**Contenu :** guide « écrire un script » (contrat, types, résultats, sauvegarde, rapport, rejeu), script activimètre complet avec sa trame, essai sous Windows.
+
+**Validée quand :** critère de passage de la phase atteint.

@@ -949,6 +949,77 @@ class Archive:
             nom = f"{origine.stem}_{numero}{origine.suffix}"
         return self.importer_piece_jointe(id_page, origine, nom)
 
+    @_ecriture
+    def joindre_dossier(
+        self,
+        id_page: str,
+        source: str | Path,
+        destination: str,
+        motif: str | None = None,
+        auteur: str | None = None,
+    ) -> tuple[PieceJointe, ...]:
+        """Ajoute un dossier entier aux pièces jointes d'une page, dans un nouveau sous-dossier.
+
+        C'est un ajout, jamais une correction : le statut de la page ne change pas et rien
+        de ce qu'elle contenait n'est modifié. `destination` est relative à
+        `pieces_jointes/` (par exemple `analyses/2026-12-20T10-02_linearite`) et ne doit pas
+        exister. Sur une page validée ou corrigée, l'ajout exige un motif. MedPhysAnalysis
+        s'en sert pour enregistrer une analyse avec ses scripts et son rapport.
+        """
+        origine = chemin_long(source)
+        if not origine.is_dir():
+            raise FileNotFoundError(f"Le dossier « {source} » est introuvable.")
+        parties = PurePosixPath(destination).parts
+        if not parties or any(p in ("..", ".") for p in parties):
+            raise PageRefusee(f"Destination invalide : « {destination} ».")
+        for partie in parties:
+            verifier_nom_windows(partie)
+        page = self.lire_page(id_page)
+        self._exiger_page_suivie(id_page)
+        motif = normaliser_motif(motif)
+        if page.statut != "brouillon" and motif is None:
+            raise PageRefusee(
+                f"Une page {page.statut} ne reçoit de pièces jointes qu'avec un motif."
+            )
+        dossier_page = self._dossier_page(id_page)
+        cible = dossier_page / "pieces_jointes" / PurePosixPath(*parties)
+        if cible.exists():
+            raise FileExistsError(f"« pieces_jointes/{destination} » existe déjà.")
+        fichiers = sorted(f for f in origine.rglob("*") if f.is_file())
+        if not fichiers:
+            raise PageRefusee(f"Le dossier « {source} » est vide.")
+
+        pieces: list[PieceJointe] = []
+        try:
+            for fichier in fichiers:
+                relatif = fichier.relative_to(origine)
+                for partie in relatif.parts:
+                    verifier_nom_windows(partie)
+                arrivee = cible / relatif
+                arrivee.parent.mkdir(parents=True, exist_ok=True)
+                empreinte = empreinte_fichier(fichier)
+                shutil.copyfile(fichier, arrivee)
+                verifier_empreinte(arrivee, empreinte)
+                chemin = PurePosixPath("pieces_jointes", *parties, *relatif.parts)
+                pieces.append(PieceJointe(chemin=str(chemin), empreinte=empreinte))
+            nouvelle = page.model_copy(
+                update={"pieces_jointes": (*page.pieces_jointes, *pieces)}
+            )
+            self._verifier_page(nouvelle)
+            modifications = differences(
+                json.loads(vers_json(page)), json.loads(vers_json(nouvelle))
+            )
+            ecrire_atomique(dossier_page / "page.json", vers_json(nouvelle))
+        except BaseException:
+            shutil.rmtree(cible, ignore_errors=True)
+            raise
+        self._depot.enregistrer(
+            message_commit("ajout", id_page, motif, modifications),
+            [_chemin_page_json(id_page)],
+            auteur or page.auteur,
+        )
+        return tuple(pieces)
+
     def emplacement_piece_jointe(self, id_page: str, chemin: str) -> Path:
         """Renvoie où se trouve une pièce jointe, sans vérifier son contenu."""
         return self._dossier_page(id_page) / chemin

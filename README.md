@@ -2,7 +2,10 @@
 
 Free and open-source tools for the daily work of medical physicists.
 
-The first and only application so far is **MedPhysNotebook**, a local laboratory notebook for quality-control measurements. It comes with a Python API, so you can read your data back and post-process it with your own code.
+Two applications so far:
+
+- **MedPhysNotebook**, a local laboratory notebook for quality-control measurements. It comes with a Python API, so you can read your data back with your own code.
+- **MedPhysAnalysis**, which runs your own post-processing scripts on notebook pages (fits, DICOM ROIs, follow-up over time) and turns the results into a LaTeX report. The raw data are never modified: results, reports and the exact scripts used are added to the page as attachments.
 
 > **French only for now.** The interface, the documentation and the Python names (`Archive`, `mesures`, `incertitude`…) only exist in French. Translations do not exist yet.
 
@@ -33,6 +36,17 @@ uv run medphysnotebook
 ```
 
 On Windows, after `uv sync`, you can also double-click `lanceurs\windows\medphysnotebook.vbs`. On macOS, double-click `lanceurs/mac/installer_application.command` once: it puts `MedPhysNotebook.app`, with its icon, in `~/Applications` (not yet tried on a real Mac). On Linux, `lanceurs/linux/installer_lanceur.sh` adds it to the application list.
+
+### MedPhysAnalysis and its demo
+
+```bash
+cd MedPhysTools/Analysis
+uv sync
+uv run python exemples/creer_demo.py            # a demo notebook and six example scripts, in ~/Demo_MedPhysAnalysis
+uv run medphysanalysis ~/Demo_MedPhysAnalysis/archive ~/Demo_MedPhysAnalysis/analysis_scripts
+```
+
+The demo is generated on your computer: synthetic CT series of two phantoms, a 6 MV depth-dose curve, dose calibrator checks and a film dose map, with six example scripts (weighted fits with uncertainty bands, DICOM ROIs, 3D views, constancy over time, point exclusion). See the [guided tour](Analysis/docs/visite_guidee.md). Windows, macOS and Linux launchers are in `Analysis/lanceurs`. Reports need a recent LaTeX distribution (TeX Live or MiKTeX), which can be chosen from the *Fichier* menu.
 
 ## Examples
 
@@ -175,6 +189,7 @@ All of these are in French:
 - [Uncertainty calculation method](Notebook/docs/incertitudes.md)
 - [Custom imports for instrument exports](Notebook/docs/imports-personnalises.md)
 - [Full specification and roadmap](Notebook/docs/cahier-des-charges.md)
+- MedPhysAnalysis: [guided tour](Analysis/docs/visite_guidee.md), [writing a post-processing script](Analysis/docs/guide-scripts.md), [specification](Analysis/docs/cahier-des-charges.md)
 
 ## Repository layout
 
@@ -182,7 +197,8 @@ All of these are in French:
 MedPhysTools/
 ├── LICENSE
 ├── README.md
-└── Notebook/     MedPhysNotebook: application, Python package, tests and documentation
+├── Notebook/     MedPhysNotebook: application, Python package, tests and documentation
+└── Analysis/     MedPhysAnalysis: application, demo generator, example scripts, tests and documentation
 ```
 
 ## License

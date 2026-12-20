@@ -256,73 +256,18 @@ p.fichiers["serie_ct"]              # chemin vérifié par empreinte
 - Export .eln (format RO-Crate du consortium ELN) pour l'interopérabilité future avec eLabFTW ou d'autres cahiers de labo.
 - Export vers un outil de suivi temporel (QATrack+ ou autre) : prévu comme module séparé, non prioritaire.
 
-## 8. Hub : contrat d'un module
+## 8. Hub : post-traitement dans un logiciel séparé (MedPhysAnalysis)
 
-Un module est un dossier autonome : une fonction Python d'analyse aux entrées typées, une fiche descriptive, un gabarit de rapport et des tests. Le hub le découvre, génère son formulaire Qt à partir des types, l'exécute et archive le résultat.
+**Décision du 2026-12-20.** Le post-traitement n'est plus un espace de MedPhysNotebook : c'est un second logiciel, MedPhysAnalysis, dans le dossier `Analysis/` de MedPhysTools. Sa conception complète est dans [`Analysis/docs/cahier-des-charges.md`](../../Analysis/docs/cahier-des-charges.md) ; elle remplace le contrat de module décrit ici auparavant (dossier `modules/`, `module.toml`, magicgui).
 
-**Structure d'un module**
+En bref :
 
-```
-modules/
-  radiologie/
-    scanner/
-      uniformite_bruit/
-        module.toml        # identité, domaine, version, normes concernées
-        analyse.py         # la fonction analyser(...)
-        rapport.tex.j2     # gabarit LaTeX du rapport
-        README.md          # méthode, références, limites
-        tests/             # données de référence + résultats attendus
-  medecine_nucleaire/
-  radiotherapie/
-```
-
-**module.toml**
-
-```toml
-id = "radiologie.scanner.uniformite_bruit"
-nom = "Scanner — uniformité et bruit"
-version = "1.0.0"
-auteur = "G."
-normes = ["ansm.scanner.uniformite", "ansm.scanner.bruit"]   # clés du référentiel (section 9)
-dependances = ["pydicom>=2.4"]
-```
-
-**analyse.py (forme imposée)**
-
-```python
-from medphystools.types import SerieDICOM, Grandeur, Resultats
-
-def analyser(serie: SerieDICOM,
-             diametre_roi_mm: float = 20.0,
-             coupe_centrale: int | None = None) -> Resultats:
-    """Uniformité et bruit sur fantôme eau.
-
-    Méthode : 5 ROI (centre + 4 périphériques), écart des moyennes
-    au centre et écart type au centre. Référence : décision ANSM ...
-    """
-    ...
-    return Resultats(
-        grandeurs={"uniformite_HU": Grandeur(...), "bruit_HU": Grandeur(...)},
-        figures={"rois": fig},
-    )
-```
-
-**Règles du contrat**
-
-1. Les annotations de type définissent le formulaire : `float` → champ numérique, `SerieDICOM` → sélecteur de fichiers, `Literal[...]` → liste déroulante, `Grandeur` → valeur + unité + incertitude. La génération utilise magicgui.
-2. La fonction est pure : elle ne lit que ses entrées, n'écrit rien sur disque, ne connaît pas Qt ni l'archive. Le hub se charge de l'archivage.
-3. Elle renvoie un objet `Resultats` : grandeurs avec incertitudes, figures matplotlib, tableaux, messages d'avertissement.
-4. La conformité n'est pas calculée dans le module : le hub compare les grandeurs aux normes déclarées (section 9).
-5. Un module qui enveloppe une bibliothèque existante (pylinac, hazen, pynemaiqpet) suit le même contrat : il convertit les entrées, appelle la bibliothèque, traduit la sortie en `Resultats`.
-6. Les tests du dossier `tests/` doivent passer pour qu'un module soit marqué « validé » dans le hub.
-
-**Découverte et exécution**
-
-- Le hub parcourt `modules/` au démarrage et construit le menu à trois niveaux : domaine → sous-domaine → module.
-- Exécution : choix d'une ou plusieurs pages sources dans l'archive → assignation des entrées obligatoires → lancement → résultats affichés → enregistrement dans `analyses/` de la page.
-- Assignation : le hub lit les entrées dans la page si elle a un gabarit. Sinon, l'utilisateur les assigne à la main (par exemple un tableau, puis ses colonnes X et Y), avec contrôle des unités. Le hub fait cette recherche et passe les valeurs à `analyser()`, qui reste une fonction pure.
-- Ajouter un module = copier un dossier modèle, écrire `analyser()`, relancer le hub. Aucune modification du cœur.
-- Un module peut aussi s'exécuter en ligne de commande ou dans un notebook, avec la même fonction.
+- Un script de post-traitement est **un seul fichier `.py`**, écrit par l'utilisateur dans un dossier partagé `analysis_scripts/` qui a son propre dépôt Git, à côté de sa trame de rapport `.tex`. Il peut importer des modules perso du même dossier.
+- La signature de sa fonction `analyser()` déclare les **entrées lues dans le cahier**, par leurs noms normalisés (ceux des gabarits), et les **paramètres du post-traitement** (méthode, facteur d'élargissement, exclusion de points, choix de coupe…). Sa valeur de retour dit **ce qu'il faut afficher** : grandeurs, tableaux, graphes, images, contrôles à cocher.
+- L'interface vérifie que toutes les entrées sont trouvées et permet d'assigner à la main celles qui manquent ; seule une entrée facultative peut rester vide.
+- **Le cahier n'est jamais modifié** par le post-traitement : une exclusion de points est un paramètre de l'analyse. La seule écriture est l'ajout de pièces jointes : le dossier de l'analyse (scripts et modules perso copiés, paramètres, résultats, rapport `.tex` et PDF), pour la rejouer à l'identique. Sur une page validée, cet ajout porte un motif automatique.
+- Une analyse peut porter sur plusieurs pages (suivi de constance) ; ses résultats sont sauvegardés et relus sans recalcul tant que rien n'a changé.
+- MedPhysAnalysis utilise le paquet `medphystools` (lecture de l'archive, `RapportLatex`, graphes, visualiseur DICOM, photos annotées) ; `medphystools` ne dépend jamais de MedPhysAnalysis.
 
 ## 9. Référentiel des normes : TOML + BibTeX
 
@@ -383,10 +328,10 @@ Chaque analyse produit un fichier `.tex` lisible et modifiable, compilé en PDF 
 
 **Chaîne de production**
 
-1. Le module fournit les résultats ; le hub remplit son gabarit `rapport.tex.j2` (moteur Jinja2, délimiteurs adaptés pour ne pas entrer en conflit avec les accolades LaTeX).
+1. Le script fournit les résultats ; MedPhysAnalysis écrit `valeurs.tex` avec `RapportLatex`, et la trame `.tex` du script, écrite par l'utilisateur à côté du script, l'utilise (décision du 2026-12-20, remplace le gabarit Jinja2 `rapport.tex.j2`).
 2. Le gabarit hérite d'une classe commune `medphystools-rapport.cls` : en-tête (site, machine, date, auteur), tableau de résultats, figures, budget d'incertitude, bibliographie.
 3. Compilation avec LuaLaTeX de TeX Live portable + biblatex.
-4. Le `.tex` et le PDF sont enregistrés dans le dossier d'analyse de la page.
+4. Le `.tex` et le PDF sont enregistrés dans le dossier d'analyse, ajouté aux pièces jointes de la page (`pieces_jointes/analyses/`). Une compilation à la main reste possible : le PDF se joint alors à la page depuis le cahier.
 
 **Contenu minimal d'un rapport**
 
@@ -410,18 +355,18 @@ En attendant le hub, et pour tout post-traitement libre, `medphystools.latex.Rap
 
 ## 11. Interface Qt
 
-Une seule application de bureau PySide6 à trois espaces (Archive, Saisie, Hub) partageant l'archive ouverte ; aucune logique métier dans le code de l'interface.
+MedPhysNotebook est une application de bureau PySide6 à deux espaces (Archive, Saisie) ; le hub est un second logiciel, MedPhysAnalysis (section 8), qui ouvre la même archive. Aucune logique métier dans le code de l'interface.
 
 | Espace | Rôle | Éléments principaux |
 | --- | --- | --- |
 | Archive | Retrouver et consulter | Filtres tags / dates / gabarit / machine, liste de pages, fiche page, historique, vérification d'intégrité |
 | Saisie | Créer et corriger des pages | Onglets extensibles, grille tableur, photos annotées, visualiseur DICOM, calculatrice GUM, graphes 2D et 3D, export en gabarit |
-| Hub | Analyser | Menu domaine → sous-domaine → module, formulaire généré, résultats, rapport, validation |
+| Hub (MedPhysAnalysis) | Analyser | Choix du script et des pages, correspondance des entrées, paramètres générés, résultats, rapport, enregistrement dans le cahier |
 
 **Choix techniques**
 
 - PySide6 (licence LGPL) plutôt que PyQt6 (GPL), pour garder le choix de licence du projet.
-- magicgui pour générer les formulaires des modules depuis les annotations de type.
+- Formulaires de MedPhysAnalysis générés depuis les annotations de type, avec les composants Qt du cahier (magicgui abandonné, section 8).
 - QPainter et numpy pour l'affichage d'images DICOM (la vue 3D est calculée sur le processeur) ; matplotlib pour les graphes 2D et 3D, sans OpenGL, et pour les figures des rapports.
 - Lancement d'outils externes (3D Slicer, ImageJ/Fiji) en sous-processus quand un module en a besoin.
 
@@ -450,7 +395,7 @@ Python 3.12, distribué en version portable, avec un petit nombre de dépendance
 | Tableaux | numpy, pandas | BSD |
 | Ajustements (à partir de la phase 1) | lmfit | BSD-3-Clause |
 | DICOM | pydicom, python-gdcm (formats compressés) | MIT / Apache-2.0 |
-| Interface | PySide6, magicgui, matplotlib | LGPL / MIT / PSF |
+| Interface | PySide6, matplotlib | LGPL / PSF |
 | Versionnage | dulwich (compatible Git) | Apache-2.0 |
 | Rapports | Jinja2 + LuaLaTeX (TeX Live portable) | BSD / LPPL |
 | Recherche | SQLite (inclus) | domaine public |
@@ -510,7 +455,7 @@ Une version utile dès la phase 2, puis un module à chaque stage.
 | --- | --- | --- |
 | 0. Fondations (cœur sans interface) | format page.json + gabarits TOML ; GTC, pint, Git, index SQLite ; API Python Archive() | Une page se relit en une ligne de Python |
 | 1. Saisie (application Qt) | espaces Archive et Saisie ; page libre à onglets extensibles, photos annotées ; visualiseur DICOM, calculatrice GUM, graphes 2D et 3D, ajustements lmfit et indicateurs ; export en gabarit | Un CQ réel saisi au lieu du tableur |
-| 2. Hub (premiers modules) | contrat de module + magicgui ; assignation des entrées (gabarit ou manuelle) ; OpenIQ-CT + activimètre ; normes BibTeX + rapport LaTeX | Premier rapport PDF validé manuellement |
+| 2. Hub : MedPhysAnalysis (voir `Analysis/docs/phase-2.md`) | contrat d'un script `.py` ; correspondance des entrées (gabarit ou manuelle) ; paramètres et résultats affichés ; sauvegarde et rejeu ; rapport LaTeX ; archivage en pièces jointes ; activimètre. Normes automatiques plus tard | Premier rapport PDF validé manuellement |
 | 3. Extension (au fil des stages) | modules pylinac, hazen, NEMA ; export .eln, vérification d'intégrité ; guide « écrire un module » | Un module ajouté en moins d'une journée |
 | 4. Partage (après le DQPRM) | documentation complète ; anonymisation des données de test ; référentiel des normes partagé | Utilisé par un autre physicien |
 
@@ -549,6 +494,9 @@ Le premier rapport PDF validé (phase 2) est le jalon clé : c'est le moment où
 | Motif de modification | brouillon : versionné sans motif ; page validée : motif obligatoire | tranché |
 | Relecture d'une page précise | `Archive(chemin).page(id)` | tranché |
 | Compatibilité Windows | développement sous Fedora ; tests Windows vers mi-décembre 2026, à l'arrivée du poste | tranché |
+| Post-traitement | second logiciel, MedPhysAnalysis, dans `Analysis/` ; il dépend de `medphystools`, jamais l'inverse ; conception dans `Analysis/docs/cahier-des-charges.md` | tranché le 2026-12-20 |
+| Forme d'un script | un seul `.py` (fonction `analyser()` à signature annotée) avec sa trame `.tex`, dans `analysis_scripts/`, dépôt Git indépendant ; modules perso autorisés et copiés avec l'analyse | tranché le 2026-12-20 |
+| Écriture du post-traitement dans le cahier | ajout de pièces jointes seulement, motif automatique sur une page validée ; exclusions de points = paramètres de l'analyse | tranché le 2026-12-20 |
 
 ## 16. Anticipation à long terme
 

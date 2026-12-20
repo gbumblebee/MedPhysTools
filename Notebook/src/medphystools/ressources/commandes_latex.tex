@@ -15,7 +15,8 @@
 %   \mptsources                      d'où viennent les données et les post-traitements
 %   \mptreglages{decimale={.}, k=2, chiffres=2}  réglages par défaut, après \input
 %
-% {valeur} est une clé de ce fichier ou un nombre ; op vaut <, <=, > ou >=. Avec une
+% {valeur}, {limite}, {min} et {max} sont des clés de ce fichier ou des nombres ; op vaut
+% <, <=, > ou >=. Une limite donnée par une clé prend sa valeur seule. Avec une
 % incertitude, la décision porte sur la valeur augmentée (< et <=) ou diminuée (> et >=)
 % de k·u : la valeur reste conforme même au bord de son intervalle d'incertitude.
 \ExplSyntaxOn
@@ -46,6 +47,7 @@
     \tl_new:N \l__mpt_u_tl
     \tl_new:N \l__mpt_unite_tl
     \tl_new:N \l__mpt_texte_tl
+    \tl_new:N \l__mpt_limite_tl
     \tl_new:N \l__mpt_corps_tl
     \bool_new:N \l__mpt_conforme_bool
     \seq_new:N \g__mpt_primaires_seq
@@ -399,14 +401,18 @@
       }
     \cs_new_protected:Npn \__mpt_decider:nn #1#2
       {
+        % La limite : la valeur d'une clé de ce fichier, ou le nombre écrit tel quel.
+        \tl_if_exist:cTF { g__mpt_x_#2_tl }
+          { \tl_set:Nv \l__mpt_limite_tl { g__mpt_x_#2_tl } }
+          { \tl_set:Nn \l__mpt_limite_tl {#2} }
         \tl_set:Nx \l__mpt_texte_tl
           { \fp_eval:n { \l__mpt_k_fp * ( \l__mpt_u_tl ) } }
         \str_case:nnF {#1}
           {
-            { < } { \__mpt_comparer:nnn { + } { < } {#2} }
-            { <= } { \__mpt_comparer:nnn { + } { <= } {#2} }
-            { > } { \__mpt_comparer:nnn { - } { > } {#2} }
-            { >= } { \__mpt_comparer:nnn { - } { >= } {#2} }
+            { < } { \__mpt_comparer:nnV { + } { < } \l__mpt_limite_tl }
+            { <= } { \__mpt_comparer:nnV { + } { <= } \l__mpt_limite_tl }
+            { > } { \__mpt_comparer:nnV { - } { > } \l__mpt_limite_tl }
+            { >= } { \__mpt_comparer:nnV { - } { >= } \l__mpt_limite_tl }
           }
           {
             \msg_error:nnn { mpt } { operateur } {#1}
@@ -418,6 +424,7 @@
         \bool_set:Nn \l__mpt_conforme_bool
           { \fp_compare_p:n { ( \l__mpt_x_tl ) #1 ( \l__mpt_texte_tl ) #2 ( #3 ) } }
       }
+    \cs_generate_variant:Nn \__mpt_comparer:nnn { nnV }
     \cs_new_protected:Npn \__mpt_ecrire_lue:n #1
       {
         \tl_if_exist:cTF { g__mpt_x_#1_tl }

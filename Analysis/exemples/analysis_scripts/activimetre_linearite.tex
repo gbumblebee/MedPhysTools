@@ -1,0 +1,54 @@
+% Trame du rapport de activimetre_linearite.py : MedPhysAnalysis écrit valeurs.tex à côté.
+\documentclass[a4paper,11pt]{article}
+% Polices : LuaLaTeX lit l'Unicode directement ; pdfLaTeX a besoin de T1 et utf8.
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T1]{fontenc}
+  \usepackage[utf8]{inputenc}
+\fi
+\usepackage[french]{babel}
+% Marges de 2 cm, sans le paquet geometry.
+\setlength{\textwidth}{17cm}\setlength{\oddsidemargin}{-0.04cm}
+\setlength{\textheight}{24.5cm}\setlength{\topmargin}{-1.5cm}
+\input{valeurs}
+% La tolérance est celle choisie dans les paramètres du script : clé param.tolerance_pct.
+% Pour un critère fixe, écrire un nombre à la place : \mptconforme{ecart_max}{<=}{5}.
+
+\title{Contrôle de linéarité de l'activimètre}
+\author{\mptval{analyse.auteur}}
+\date{Analyse du \mptval{analyse.date}}
+\begin{document}
+\maketitle
+
+\section{Identification}
+Page \mptval{page.id} : \mptval{page.titre}. Mesure du \mptval{page.date},
+activimètre \mptval{page.machine}, source du lot \mptval{lot}.
+Script \mptval{script.nom}, version \mptval{script.version}.
+
+\section{Méthode}
+Ajustement exponentiel (méthode \mptval{param.methode}) des activités relevées pendant la
+décroissance d'une source de Tc-99m. Bruit de fond soustrait : \mptval{param.soustraire_fond}.
+Points exclus : \mptval{exclusions}.
+
+\section{Résultats}
+\begin{itemize}
+  \item Période ajustée : \mptval{periode}, soit un écart de \mptval{ecart_periode}
+        à la période de référence.
+  \item Activité initiale ajustée : \mptval{a0} (\mptval[relatif]{a0}).
+  \item Écart de linéarité maximal : \mptconforme{ecart_max}{<=}{param.tolerance_pct},
+        \mptstatut{ecart_max}{<=}{param.tolerance_pct} (tolérance \mptval{param.tolerance_pct}).
+\end{itemize}
+\mptval{conclusion}
+
+\mptfigure[largeur=0.8\linewidth]{decroissance}
+\mptfigure[largeur=0.8\linewidth]{ecarts}
+\mptfigure[largeur=0.7\linewidth]{barres_ecarts}
+
+\mpttab{residus}
+
+\section*{Remarques du physicien}
+\vspace{3cm}
+
+\section*{Traçabilité}
+\mptsources
+\end{document}

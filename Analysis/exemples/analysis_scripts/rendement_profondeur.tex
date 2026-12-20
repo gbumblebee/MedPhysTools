@@ -1,0 +1,63 @@
+% Trame du rapport de rendement_profondeur.py : MedPhysAnalysis écrit valeurs.tex à côté.
+\documentclass[a4paper,11pt]{article}
+% Polices : LuaLaTeX lit l'Unicode directement ; pdfLaTeX a besoin de T1 et utf8.
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T1]{fontenc}
+  \usepackage[utf8]{inputenc}
+\fi
+\usepackage[french]{babel}
+% Marges de 2 cm, sans le paquet geometry.
+\setlength{\textwidth}{17cm}\setlength{\oddsidemargin}{-0.04cm}
+\setlength{\textheight}{24.5cm}\setlength{\topmargin}{-1.5cm}
+\input{valeurs}
+
+\title{Rendement en profondeur : \mptval{energie}}
+\author{\mptval{analyse.auteur}}
+\date{Analyse du \mptval{analyse.date}}
+\begin{document}
+\maketitle
+
+\section{Identification}
+Page \mptval{page.id} (\mptval{page.titre}), mesure du \mptval{page.date}, accélérateur
+\mptval{page.machine}. Script \mptval{script.nom}, version \mptval{script.version}.
+
+\section{Méthode}
+Profondeur du maximum par \mptval{param.methode_dmax} (fenêtre de
+\mptval{param.fenetre_dmax_mm}). Courbe normalisée au maximum ajusté. Ajustement
+exponentiel au-delà de \mptval{param.debut_exponentielle_mm}.
+TPR$_{20,10}$ = 1,2661 PDD$_{20}$/PDD$_{10}$ $-$ 0,0595 (AIEA TRS-398).
+Points exclus : \mptval{exclusions}.
+
+\section{Résultats}
+\begin{center}
+\begin{tabular}{lr}
+  \toprule
+  Profondeur du maximum $d_{\max}$ & \mptval{d_max} \\
+  PDD$_{10}$ & \mptval{pdd10} \\
+  PDD$_{20}$ & \mptval{pdd20} \\
+  PDD$_{20}$/PDD$_{10}$ & \mptval{rapport_20_10} \\
+  TPR$_{20,10}$ & \mptval{tpr2010} \\
+  R$_{80}$ & \mptval{r80} \\
+  R$_{50}$ & \mptval{r50} \\
+  Atténuation effective & \mptval{mu_eff} \\
+  \bottomrule
+\end{tabular}
+\end{center}
+
+Comparaison aux valeurs de recette :
+\mpttab{indices}
+\mptval{conclusion}
+
+\mptfigure[largeur=0.85\linewidth]{pdd}
+\mptfigure[largeur=0.7\linewidth]{maximum}
+\mptfigure[largeur=0.7\linewidth]{log}
+\mptfigure[largeur=0.7\linewidth]{residus}
+\mptfigure[largeur=0.7\linewidth]{gradient}
+
+\section*{Remarques du physicien}
+\vspace{3cm}
+
+\section*{Traçabilité}
+\mptsources
+\end{document}

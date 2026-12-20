@@ -1,0 +1,49 @@
+% Trame du rapport de activimetre_constance.py : MedPhysAnalysis écrit valeurs.tex à côté.
+\documentclass[a4paper,11pt]{article}
+% Polices : LuaLaTeX lit l'Unicode directement ; pdfLaTeX a besoin de T1 et utf8.
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T1]{fontenc}
+  \usepackage[utf8]{inputenc}
+\fi
+\usepackage[french]{babel}
+% Marges de 2 cm, sans le paquet geometry.
+\setlength{\textwidth}{17cm}\setlength{\oddsidemargin}{-0.04cm}
+\setlength{\textheight}{24.5cm}\setlength{\topmargin}{-1.5cm}
+\input{valeurs}
+
+\title{Activimètre : suivi de constance}
+\author{\mptval{analyse.auteur}}
+\date{Analyse du \mptval{analyse.date}}
+\begin{document}
+\maketitle
+
+\section{Contrôles suivis}
+\mptval[valeur]{controles} contrôles de l'activimètre \mptval{page.machine}, le dernier
+du \mptval{page.date}. Référence : \mptval{param.reference}. Contrôles exclus :
+\mptval{param.exclus}.
+Script \mptval{script.nom}, version \mptval{script.version}.
+
+\section{Résultats}
+Écart maximal à la référence : \mptval{derive_max}, soit en valeur absolue
+\mptconforme{ecart_abs_max}{<=}{param.tolerance_pct},
+\mptstatut{ecart_abs_max}{<=}{param.tolerance_pct} (tolérance $\pm$\mptval{param.tolerance_pct}).
+
+\mpttab{suivi}
+
+\mptfigure[largeur=0.8\linewidth]{constance}
+
+% Ce graphe n'existe que si des analyses de linéarité sont déjà enregistrées :
+% \ifcsname g__mpt_fig_<clé>_tl\endcsname teste qu'une figure est dans valeurs.tex.
+\ifcsname g__mpt_fig_linearite_tl\endcsname
+  \section{Linéarité enregistrée à chaque contrôle}
+  \mptval[valeur]{analyses_relues} analyses de linéarité relues dans le cahier, sans recalcul.
+  \mptfigure[largeur=0.8\linewidth]{linearite}
+\fi
+
+\section*{Remarques du physicien}
+\vspace{3cm}
+
+\section*{Traçabilité}
+\mptsources
+\end{document}
