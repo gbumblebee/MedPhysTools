@@ -3,6 +3,10 @@
 **État au 2026-12-20 : étapes 0 à 11 codées et testées (27 tests, dont 6 pilotent l'interface
 sans écran) ; étape 12 : guide écrit (`docs/guide-scripts.md`), premier CQ réel à faire.**
 
+**2026-12-28 : étape 13 (environnements complémentaires) codée et testée
+(`tests/test_environnements.py`) ; environnement `hazen` d'exemple dans le dossier des scripts,
+vérifié sur une mesure de SNR par soustraction.**
+
 Reste à vérifier par l'utilisateur :
 - la compilation des rapports est vérifiée avec TeX Live, choisi par *Fichier >
   Distribution LaTeX…* ou par `MEDPHYSANALYSIS_LATEX`. Le MiKTeX du système est trop ancien
@@ -129,3 +133,9 @@ Référence : [cahier des charges de MedPhysAnalysis](cahier-des-charges.md).
 **Contenu :** guide « écrire un script » (contrat, types, résultats, sauvegarde, rapport, rejeu), script activimètre complet avec sa trame, essai sous Windows.
 
 **Validée quand :** critère de passage de la phase atteint.
+
+### 13. Environnements complémentaires (ajoutée le 2026-12-28)
+
+**Contenu :** `executer_dans(environnement, "module:fonction", **arguments)` (cahier des charges, section 6.1) : environnement uv par dossier `environnements/<nom>/` du dossier des scripts, créé à la demande hors des scripts et de l'archive ; échange des arguments et du résultat par fichiers (JSON et npz) ; erreurs de l'autre processus avec leur trace ; empreintes, versions et copie des fichiers de l'environnement dans l'analyse ; cache invalidé par un fichier d'environnement modifié ; rejeu sur la copie ; préparation à l'avance par `python -m medphysanalysis.preparer_environnements` et `Demarrer.bat`. Bibliothèques compatibles de physique médicale ajoutées d'office à `Analysis/pyproject.toml`.
+
+**Validée quand :** un script appelle une fonction d'un environnement qui a sa propre version d'une bibliothèque, reçoit tableaux numpy, DataFrame et chemins, voit une erreur de l'autre processus avec sa trace, et l'analyse enregistrée puis rejouée réutilise la copie de l'environnement.

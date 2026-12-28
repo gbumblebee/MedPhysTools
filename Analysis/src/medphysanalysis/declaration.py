@@ -20,6 +20,7 @@ from typing import Any, Literal
 import pandas as pd
 from medphystools.lecture import MesureLue
 
+from medphysanalysis.environnements import DOSSIER_ENVIRONNEMENTS
 from medphysanalysis.script import (
     Cahier,
     Coupe,
@@ -384,6 +385,8 @@ def lister_scripts(dossier: str | Path) -> list[Path]:
         relatif = chemin.relative_to(racine).parts[:-1]
         if any(p.startswith((".", "_")) or p in _DOSSIERS_IGNORES for p in relatif):
             continue
+        if relatif[:1] == (DOSSIER_ENVIRONNEMENTS,):
+            continue  # modules des environnements complémentaires, pas des scripts
         try:
             texte = chemin.read_text(encoding="utf-8")
         except OSError:

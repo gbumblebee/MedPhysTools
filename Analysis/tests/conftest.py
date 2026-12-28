@@ -16,6 +16,9 @@ if sys.platform == "win32":
 os.environ["MEDPHYSNOTEBOOK_CONFIG"] = tempfile.mkdtemp(prefix="medphysanalysis-tests-")
 os.environ["MEDPHYSANALYSIS_CONFIG"] = os.environ["MEDPHYSNOTEBOOK_CONFIG"]
 os.environ["MEDPHYSANALYSIS_CACHE"] = tempfile.mkdtemp(prefix="medphysanalysis-cache-")
+os.environ["MEDPHYSANALYSIS_ENVIRONNEMENTS"] = tempfile.mkdtemp(
+    prefix="medphysanalysis-environnements-"
+)
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "exemples"))
 

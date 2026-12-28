@@ -22,6 +22,8 @@ import numpy as np
 import pandas as pd
 from medphystools.lecture import MesureLue
 
+from medphysanalysis.environnements import ErreurEnvironnement, executer_dans
+
 if TYPE_CHECKING:
     from matplotlib.figure import Figure
     from medphystools.volumes import Volume
@@ -31,6 +33,7 @@ __all__ = [
     "Cahier",
     "Coupe",
     "Courbe",
+    "ErreurEnvironnement",
     "Exclusion",
     "Fichier",
     "Graphe",
@@ -49,6 +52,7 @@ __all__ = [
     "Tableau",
     "ValeurDePage",
     "VueDicom",
+    "executer_dans",
 ]
 
 # --- Types des entrées --------------------------------------------------------------------

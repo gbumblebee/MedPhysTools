@@ -10,6 +10,14 @@ authors = [
 requires-python = ">=3.12"
 dependencies = [
     "medphystools",
+    "mri-distortion-toolkit>=0.14.10",
+    "pydicom>=3.0.2",
+    "pylinac>=3.23.2",
+    "pymedphys>=0.41.0",
+    "radioactivedecay>=0.6.1",
+    "scikit-image>=0.26.0",
+    "simpleitk>=2.6.0",
+    "spekpy>=2.5.4",
 ]
 
 [project.scripts]

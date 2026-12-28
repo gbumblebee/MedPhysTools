@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any
 
 from medphystools.archive import Archive
 
+from medphysanalysis.environnements import copier_environnements
 from medphysanalysis.resultats import lire_resultats
 from medphysanalysis.script import AnalyseRelue, InfoPage
 
@@ -156,6 +157,10 @@ def copier_scripts(execution: Execution, destination: Path) -> None:
         cible = destination / relatif
         cible.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(fichier, cible)
+    # Les environnements complémentaires appelés : projet, verrou et modules, pour le rejeu.
+    copier_environnements(
+        execution.analyse.get("environnements", {}), racine, destination
+    )
 
 
 @dataclass

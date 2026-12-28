@@ -2,7 +2,7 @@
 
 Ce guide s'adresse au physicien qui écrit un script de post-traitement pour MedPhysAnalysis.
 Les exemples complets se trouvent dans `Analysis/exemples/analysis_scripts/`. Pour les voir
-fonctionner, lancer la démonstration (section 9).
+fonctionner, lancer la démonstration (section 10).
 
 ## 1. Le principe
 
@@ -313,7 +313,90 @@ celui qui a été enregistré :
 - **identique** : mêmes résultats ;
 - **différent** : la liste des écarts, et des pages dont les données ont été corrigées depuis.
 
-## 8. Bonnes pratiques
+## 8. Bibliothèques externes et environnements complémentaires
+
+**Bibliothèques installées d'office.** MedPhysAnalysis embarque pylinac (dont
+`pylinac.nuclear`, réimplémentation des tests NMQC de l'AIEA), scikit-image, SimpleITK,
+pymedphys, SpekPy, mri_distortion_toolkit et radioactivedecay, en plus de numpy, scipy,
+pandas, matplotlib, pydicom et lmfit. Un script les importe directement. Pour en ajouter une
+pour tout le monde : `uv add <paquet>` dans `Analysis/`, puis commit de `pyproject.toml` et
+`uv.lock`.
+
+**Une bibliothèque incompatible** (elle exige numpy < 2.4, pydicom < 3…) ne peut pas entrer
+dans l'environnement de MedPhysAnalysis. Elle vit dans un **environnement complémentaire** :
+un dossier `environnements/<nom>/` du dossier des scripts, versionné avec eux.
+
+```
+analysis_scripts/
+  irm_snr.py                      # le script, comme d'habitude
+  environnements/
+    hazen/
+      pyproject.toml              # les bibliothèques de cet environnement
+      uv.lock                     # leurs versions exactes, créé par uv
+      irm.py                      # les fonctions que le script appelle
+```
+
+Le `pyproject.toml` :
+
+```toml
+[project]
+name = "env-hazen"
+version = "0"
+requires-python = ">=3.12"
+dependencies = ["hazen>=2.0"]
+
+[tool.uv]
+package = false
+```
+
+Le module `irm.py` de l'environnement fait le calcul avec la bibliothèque et renvoie des
+valeurs simples. Celui fourni dans `analysis_scripts/environnements/hazen/` lance n'importe
+quelle tâche de hazen (`snr`, `uniformity`, `ghosting`, `acr_snr`…, liste par
+`irm:taches`) :
+
+```python
+def tache(nom, serie, **options):
+    # serie : le zip de la série du cahier, extrait dans un dossier temporaire
+    ...
+    return {"tache": nom, "version_hazen": ..., "fichiers": 2,
+            "mesures": [{"nom": "SNR", "type": "measured", "sous_type": "subtraction",
+                         "description": "", "valeur": 49.5, "unite": ""}, ...]}
+```
+
+Le script l'appelle avec `executer_dans("environnement", "module:fonction", **arguments)` :
+
+```python
+from typing import Annotated
+
+from medphysanalysis.script import Cahier, Grandeur, Resultats, SerieDICOM, executer_dans
+
+def analyser(serie: Annotated[SerieDICOM, Cahier("serie_snr")]) -> Resultats:
+    r = executer_dans("hazen", "irm:tache", nom="snr", serie=serie)
+    snr = next(
+        m["valeur"] for m in r["mesures"]
+        if m["nom"] == "SNR" and m["type"] == "measured" and m["sous_type"] == "subtraction"
+    )
+    return Resultats(grandeurs={"snr": Grandeur(snr, libelle="SNR par soustraction")})
+```
+- **Ce qui passe d'un processus à l'autre**, dans les deux sens : nombres, textes, `None`,
+  listes (les tuples deviennent des listes), dictionnaires à clés texte, chemins, dates,
+  tableaux numpy, DataFrame (avec `attrs`). Une `SerieDICOM` arrive comme le chemin du zip de ses
+  fichiers `.dcm` (à extraire dans un dossier temporaire, jamais dans l'archive). Le reste est refusé avec un message : le convertir avant l'appel.
+- **Erreurs** : une exception dans l'environnement s'affiche dans l'onglet *Erreur*, avec la
+  trace de l'autre processus.
+- **Installation** : uv crée l'environnement au premier appel (quelques secondes à quelques
+  minutes), hors du dossier des scripts. `Demarrer.bat` les prépare à l'avance, hors ligne
+  depuis le cache portable si possible. À la main :
+  `uv run python -m medphysanalysis.preparer_environnements ..\analysis_scripts`, depuis
+  `Analysis/`.
+- **Traçabilité** : l'analyse enregistrée note les versions de toutes les bibliothèques de
+  l'environnement et en copie les fichiers ; le rejeu les réutilise. Modifier `irm.py` ou le
+  `pyproject.toml` invalide le cache, comme un module perso.
+- **Coût** : chaque appel démarre un processus, environ une seconde plus l'import des
+  bibliothèques. Regrouper le travail en peu d'appels.
+- **Un environnement par besoin** : un conflit entre deux bibliothèques n'en touche qu'un.
+
+## 9. Bonnes pratiques
 
 - Changer `VERSION` à chaque modification qui change les résultats.
 - Ne jamais lire l'archive ni écrire de fichier depuis `analyser()`.
@@ -326,7 +409,7 @@ celui qui a été enregistré :
   ajustement correct…).
 - Le dossier des scripts est un dépôt Git indépendant : y commiter chaque version.
 
-## 9. La démonstration
+## 10. La démonstration
 
 Depuis `Analysis/` :
 

@@ -24,7 +24,7 @@ Un CQ se post-traite en quatre gestes : choisir un script et une ou plusieurs pa
 **Exclu pour l'instant**
 
 - Comparaison automatique aux normes et statut de conformité proposé (section 9 du cahier des charges du Notebook) : en attendant, les critères s'écrivent à la main dans le `.tex` avec `\mptconforme`.
-- Exécution dans un processus séparé : les scripts s'exécutent dans le processus de l'application (section 6).
+- Exécution du script entier dans un processus séparé : `analyser()` s'exécute dans le processus de l'application (section 6). Seules les fonctions d'un environnement complémentaire tournent à part (section 6.1).
 
 ## 2. Principes
 
@@ -50,11 +50,17 @@ MedPhysTools/                     # dépôt Git du logiciel
     activimetre_linearite.tex     # sa trame de rapport, même nom
     outils/                       # modules perso importés par les scripts
       decroissance.py
+    environnements/               # environnements complémentaires (section 6.1)
+      hazen/
+        pyproject.toml            # ses bibliothèques, en conflit avec MedPhysTools
+        uv.lock                   # leurs versions exactes
+        irm.py                    # fonctions appelées par les scripts
 ```
 
 - **Dépendances.** MedPhysAnalysis dépend de `medphystools` (le paquet du Notebook) en dépendance locale `uv`. Il en reprend la lecture de l'archive (`Archive`, `PageLue`), `RapportLatex`, le composant graphe, le visualiseur DICOM, les photos annotées et l'ajout de pièces jointes. Le Notebook ne dépend jamais de MedPhysAnalysis.
 - **Le dossier des scripts** est choisi dans les préférences. Par défaut, c'est `MedPhysTools/analysis_scripts/`, au même niveau que `Notebook/` et `Analysis/`. Il a son propre dépôt Git : on sait quelle version d'un script a servi, en plus de la copie gardée dans la page. Le dépôt de MedPhysTools l'ignore.
-- **Les bibliothèques externes** d'un script (pylinac, hazen…) s'ajoutent à l'environnement de MedPhysAnalysis avec `uv add`. Elles ne sont pas copiées avec l'analyse : leurs versions y sont notées.
+- **Les bibliothèques externes** d'un script (pylinac, scikit-image…) s'ajoutent à l'environnement de MedPhysAnalysis avec `uv add`, depuis `Analysis/`. Elles ne sont pas copiées avec l'analyse : leurs versions y sont notées. Celles qu'on installe d'office pour tous les utilisateurs (physique médicale courante) sont déclarées dans `Analysis/pyproject.toml`.
+- **Une bibliothèque incompatible** avec MedPhysTools (versions de numpy ou de pydicom en conflit : hazen, pylinac récent…) vit dans un **environnement complémentaire**, un projet uv à part rangé dans le dossier des scripts (section 6.1). Le script l'appelle dans un processus séparé.
 
 ## 4. Le contrat d'un script
 
@@ -177,6 +183,18 @@ D'autres types interactifs (ROI dessinée, profil) viendront au besoin, un par u
 - **Rejeu.** Une analyse archivée se rejoue depuis sa copie dans la page : mêmes scripts, mêmes paramètres, mêmes entrées. L'application compare les résultats obtenus aux résultats enregistrés, et signale toute donnée d'entrée corrigée depuis.
 - **En ligne de commande.** `executer("activimetre_linearite.py", pages=[...], parametres={...})` renvoie les `Resultats` ; `uv run medphysanalysis rejouer <page> <analyse>` rejoue une analyse archivée.
 
+### 6.1 Environnements complémentaires
+
+Une bibliothèque qui ne peut pas cohabiter avec MedPhysTools (elle exige numpy < 2.4, pydicom < 3…) s'installe dans un environnement à part, un par besoin, pour qu'un conflit n'en touche qu'un seul.
+
+- **Un environnement** est un dossier `environnements/<nom>/` du dossier des scripts : un `pyproject.toml` (ses bibliothèques, sa version de Python), son `uv.lock` (leurs versions exactes, créé par uv au premier appel) et des modules `.py` dont le script appelle les fonctions. Il est versionné avec les scripts. Les dossiers commençant par `.` ou `_` sont ignorés.
+- **L'appel.** Dans `analyser()`, `executer_dans("hazen", "irm:snr", fichiers=serie.chemin, k=2)` lance la fonction `snr` du module `irm.py` de l'environnement `hazen`, avec ces arguments, et renvoie sa valeur. Le script garde la main : il met le résultat en forme dans `Resultats`.
+- **Ce qui passe d'un processus à l'autre**, dans les deux sens : `None`, booléens, nombres, textes, listes, tuples (rendus en listes), dictionnaires à clés texte, chemins (`Path`), dates, tableaux numpy, DataFrame pandas (avec leurs `attrs`). Une `SerieDICOM` est transmise par le chemin de son zip du magasin `objets/`, que la fonction extrait dans un dossier temporaire. Tout autre type est refusé avec un message clair : on le convertit avant l'appel.
+- **Erreurs.** Une exception dans l'environnement remonte comme `ErreurEnvironnement`, avec la trace complète de l'autre processus. Elle s'affiche dans l'onglet *Erreur*, comme une erreur du script.
+- **Installation.** L'environnement Python est créé par uv à la demande, hors du dossier des scripts et de l'archive : dans `%LOCALAPPDATA%/medphysanalysis/environnements/` (ou `MEDPHYSANALYSIS_ENVIRONNEMENTS`), un par contenu de `pyproject.toml` et `uv.lock`. `Demarrer.bat` et `python -m medphysanalysis.preparer_environnements <dossier des scripts>` les préparent à l'avance, hors ligne depuis le cache uv si possible. Rien d'autre que uv n'est requis.
+- **Traçabilité.** Chaque environnement appelé est noté dans `analyse.json` : empreintes de ses fichiers, version de Python et versions de toutes ses bibliothèques. Ses fichiers sont copiés avec l'analyse (`scripts/environnements/<nom>/`) et le rejeu les réutilise, avec les mêmes versions. Un fichier d'environnement modifié invalide le cache, comme un module perso.
+- **Coût.** Chaque appel démarre un processus (environ une seconde, plus l'import des bibliothèques) : on regroupe le travail en peu d'appels.
+
 ## 7. Annotations
 
 Comme dans le cahier, annoter un graphe ou une image revient à en faire une capture : une image figée, avec ses annotations enregistrées à part (point, flèche, rectangle, ellipse, tracé, texte). L'image n'est jamais modifiée. La capture garde l'empreinte de l'exécution dont elle vient : si les résultats changent, l'application signale que la capture est périmée. Les captures sont enregistrées avec l'analyse et utilisables dans le rapport comme figures.
@@ -200,6 +218,7 @@ pieces_jointes/analyses/2026-12-20T10-02_activimetre_linearite/
   scripts/          # copie du script et des modules perso qu'il a importés
     activimetre_linearite.py
     outils/decroissance.py
+    environnements/hazen/   # environnements complémentaires appelés (section 6.1)
   resultats.json
   resultats.npz
   captures/         # captures annotées (annotations dans analyse.json)
@@ -235,6 +254,7 @@ Mêmes règles que le Notebook : docstrings et noms métier en français, annota
 | Point | Proposition | Statut |
 |---|---|---|
 | Emplacement du cache de travail | `analyses_en_cours/` dans l'archive, hors Git | décidé (2026-12-20) |
+| Bibliothèques incompatibles avec MedPhysTools | environnements complémentaires, un par besoin, appelés par `executer_dans` (section 6.1) ; les bibliothèques compatibles restent dans MedPhysAnalysis | décidé (2026-12-28) |
 | Fichiers intermédiaires écrits par un script (calcul lourd) | un dossier de travail fourni au script, archivé avec l'analyse | à décider au premier besoin |
 | Exécution dans un sous-processus | si une analyse longue bloque l'interface | plus tard |
 | Comparaison automatique aux normes | section 9 du cahier des charges du Notebook | plus tard |

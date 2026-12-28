@@ -53,6 +53,10 @@ from medphysanalysis.declaration import (
     decrire_module,
     modules_perso,
 )
+from medphysanalysis.environnements import (
+    environnements_inchanges,
+    journal_des_appels,
+)
 from medphysanalysis.resultats import (
     ResultatsNormalises,
     ecrire_resultats,
@@ -70,7 +74,23 @@ from medphysanalysis.script import (
 )
 
 FORMAT_ANALYSE = 1
-_BIBLIOTHEQUES = ("numpy", "pandas", "scipy", "matplotlib", "pydicom", "GTC", "lmfit")
+_BIBLIOTHEQUES = (
+    "numpy",
+    "pandas",
+    "scipy",
+    "matplotlib",
+    "pydicom",
+    "GTC",
+    "lmfit",
+    # Bibliothèques de physique médicale installées d'office avec MedPhysAnalysis.
+    "pylinac",
+    "scikit-image",
+    "SimpleITK",
+    "pymedphys",
+    "spekpy",
+    "mri_distortion_toolkit",
+    "radioactivedecay",
+)
 
 
 class EntreesIncompletes(ValueError):
@@ -444,13 +464,16 @@ def _modules_inchanges(analyse: Mapping[str, Any], racine: Path) -> bool:
 def relire_cache(
     dossier: Path, racine: Path
 ) -> tuple[ResultatsNormalises, dict] | None:
-    """Relit une exécution du cache si ses modules perso n'ont pas changé."""
+    """Relit une exécution du cache si ses modules perso et ses environnements complémentaires
+    n'ont pas changé."""
     fichier = dossier / "analyse.json"
     if not fichier.is_file() or not (dossier / "resultats.json").is_file():
         return None
     try:
         analyse = json.loads(fichier.read_text(encoding="utf-8"))
         if not _modules_inchanges(analyse, racine):
+            return None
+        if not environnements_inchanges(analyse.get("environnements", {}), racine):
             return None
         return lire_resultats(dossier), analyse
     except (OSError, ValueError, KeyError):
@@ -464,6 +487,7 @@ def _decrire_analyse(
     assignations: Mapping[str, Assignation],
     parametres: Mapping[str, Any],
     modules: Mapping[str, Path],
+    environnements: Mapping[str, Any],
     empreinte: str,
     debut: datetime,
     duree: float,
@@ -503,6 +527,8 @@ def _decrire_analyse(
         "parametres": {a: parametre_vers_json(v) for a, v in parametres.items()},
         "precedents": _dossiers_precedents(archive, description),
         "versions": versions_logiciels(),
+        # Environnements complémentaires appelés : fichiers, Python, bibliothèques.
+        "environnements": dict(environnements),
         "empreinte_execution": empreinte,
     }
 
@@ -550,9 +576,11 @@ def executer_description(
     debut = datetime.now(timezone.utc).astimezone()
     chrono = time.perf_counter()
     try:
-        module = charger_module(description.chemin, description.racine)
-        retour = module.analyser(**entrees, **valeurs_parametres)
-        resultats = normaliser(retour)
+        # Les environnements complémentaires appelés par le script sont notés au passage.
+        with journal_des_appels(description.racine) as journal:
+            module = charger_module(description.chemin, description.racine)
+            retour = module.analyser(**entrees, **valeurs_parametres)
+            resultats = normaliser(retour)
     except Exception:  # noqa: BLE001 - l'erreur du script est montrée, jamais propagée
         execution.erreur = traceback.format_exc()
         execution.modules = modules_perso(description.racine)
@@ -566,6 +594,7 @@ def executer_description(
         assignations,
         valeurs_parametres,
         execution.modules,
+        journal.appels,
         empreinte,
         debut,
         duree,
