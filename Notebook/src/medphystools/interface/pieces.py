@@ -122,6 +122,12 @@ class PiecesDeLaPage(QObject):
         self._references = references
         self._etats = {}
 
+    def reprendre(self, pieces: tuple[PieceJointe, ...]) -> None:
+        """Affiche les pièces enregistrées, dont celles qu'un autre logiciel a ajoutées."""
+        if pieces != self.pieces:
+            self.pieces = pieces
+            self.changees.emit()
+
     def joindre(self, chemin: Path) -> PieceJointe:
         """Copie un fichier dans la page. Lève `ValueError` ou `OSError` s'il est refusé."""
         if not chemin.is_file():

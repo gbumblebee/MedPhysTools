@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QApplication
 from medphystools.interface.fenetre import FenetrePrincipale
 from medphystools.interface.ramasse_miettes import assurer_ramasse_miettes_principal
 from medphystools.interface.theme import appliquer_theme
+from medphystools.verrou import nommer_logiciel
 
 DOSSIER_RESSOURCES = Path(__file__).parent / "ressources"
 LOGO = DOSSIER_RESSOURCES / "logo.png"
@@ -29,6 +30,7 @@ def donner_son_identite(application: QApplication) -> None:
 
 def main() -> int:
     """Lance l'application, sur l'archive passée en argument ou sur la dernière ouverte."""
+    nommer_logiciel("MedPhysNotebook")
     application = QApplication(sys.argv)
     donner_son_identite(application)
     appliquer_theme(application)

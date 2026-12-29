@@ -6,6 +6,7 @@ from pathlib import Path
 
 from medphystools.interface.ramasse_miettes import assurer_ramasse_miettes_principal
 from medphystools.interface.theme import appliquer_theme
+from medphystools.verrou import nommer_logiciel
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
@@ -19,6 +20,7 @@ LOGO = DOSSIER_RESSOURCES / "logo.png"
 
 def main() -> int:
     """Lance l'application sur l'archive et le dossier des scripts donnés, ou retenus."""
+    nommer_logiciel("MedPhysAnalysis")
     application = QApplication(sys.argv)
     application.setApplicationName("MedPhysAnalysis")
     application.setDesktopFileName("medphysanalysis")

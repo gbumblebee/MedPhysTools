@@ -1,6 +1,6 @@
 # Phase 3 — MedPhysSuivi : découpage en étapes
 
-**État au 2026-12-29 : spécification validée, étape 0 en cours.**
+**État au 2026-12-29 : étape 0 terminée ; prochaine : étape 1.**
 
 **Objectif :** voir d'un clic l'évolution de toutes les machines d'un site, et en tirer un bilan commenté enregistré dans leur cahier.
 
@@ -17,9 +17,9 @@ Référence : [cahier des charges de MedPhysSuivi](cahier-des-charges.md).
 
 ### 0. Verrou d'écriture entre logiciels (Notebook)
 
-**Contenu :** cahier des charges, section 9. Verrou par fichier pris par toute écriture de l'archive, avec son détenteur (logiciel, PC, utilisateur, heure), attente courte puis message clair.
+**Contenu :** cahier des charges, section 9. Verrou du système pris par toute écriture de l'archive, avec son détenteur (logiciel, PC, utilisateur, heure), attente courte puis message clair. Page modifiée par un autre logiciel pendant qu'elle est ouverte. Lecture pendant l'écriture d'un autre.
 
-**Validée quand :** deux processus qui écrivent ensemble ne perdent ni ne mélangent rien ; un verrou abandonné est expliqué et se libère sur décision de l'utilisateur ; toutes les suites passent.
+**Validée quand :** deux processus qui écrivent ensemble ne perdent ni ne mélangent rien pendant que d'autres lisent ; un logiciel arrêté brutalement ne bloque pas les autres ; une analyse jointe à une page ouverte dans le Notebook y reste ; toutes les suites passent. Le verrou reste à essayer entre deux PC, sur le vrai partage réseau (étape 3).
 
 ### 1. Socle et registre
 

@@ -20,6 +20,9 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Literal
 
+from medphystools.disque import insister
+from medphystools.verrou import verrou_de_l_archive
+
 VERSION_INDEX = 2
 
 _SCHEMA = """
@@ -206,7 +209,7 @@ class Index:
 
     def _creer(self) -> None:
         """Repart d'un index vide, en remplaçant un fichier absent, ancien ou abîmé."""
-        self.chemin.unlink(missing_ok=True)
+        insister(self.chemin.unlink)(missing_ok=True)
         with contextlib.closing(self._connexion()) as connexion:
             connexion.executescript(_SCHEMA)
             connexion.execute(
@@ -237,9 +240,14 @@ class Index:
     def synchroniser(self, commit: str) -> None:
         """Met l'index en accord avec les fichiers, puis mémorise le commit."""
         if self._lire_meta("version") != str(VERSION_INDEX):
-            self._creer()
+            # Un seul logiciel crée l'index ; un autre a pu le faire pendant l'attente.
+            with verrou_de_l_archive(self.dossier_pages.parent).prendre():
+                if self._lire_meta("version") != str(VERSION_INDEX):
+                    self._creer()
 
         with contextlib.closing(self._connexion()) as connexion, connexion:
+            # Réservé dès la lecture : deux logiciels ajouteraient sinon la même page.
+            connexion.execute("BEGIN IMMEDIATE")
             connues = dict(connexion.execute("SELECT id, empreinte FROM pages"))
             connues.update(connexion.execute("SELECT id, empreinte FROM illisibles"))
 
@@ -247,7 +255,7 @@ class Index:
             for fichier in self.dossier_pages.glob("*/page.json"):
                 id_page = fichier.parent.name
                 presentes.add(id_page)
-                contenu = fichier.read_bytes()
+                contenu = insister(fichier.read_bytes)()
                 empreinte = hashlib.sha256(contenu).hexdigest()
                 if connues.get(id_page) != empreinte:
                     self._retirer(connexion, id_page)

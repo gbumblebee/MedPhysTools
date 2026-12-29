@@ -15,7 +15,7 @@ from dulwich.object_store import iter_tree_contents, tree_lookup_path
 from dulwich.objects import Commit
 from dulwich.repo import Repo
 
-from medphystools.disque import chemin_affichable
+from medphystools.disque import chemin_affichable, insister
 
 CONTENU_GITIGNORE = """\
 objets/
@@ -61,6 +61,21 @@ def auteur_du_commit(commit: Commit) -> str:
     return commit.author.decode("utf-8").rsplit(" <", 1)[0]
 
 
+def _lire_tete(depot: Repo) -> bytes:
+    """Renvoie l'identifiant du dernier commit.
+
+    Une archive a toujours au moins un commit. À l'instant où un autre logiciel en ajoute
+    un, Windows peut refuser la lecture, que dulwich prend pour un dépôt vide : c'est un
+    fichier occupé, à relire (`insister`).
+    """
+    try:
+        return depot.head()
+    except KeyError as erreur:
+        raise PermissionError(
+            "Le dernier commit de l'archive est illisible."
+        ) from erreur
+
+
 class Depot:
     """Le dépôt Git situé à la racine d'une archive."""
 
@@ -92,6 +107,7 @@ class Depot:
             configuration.write_to_path()
         return cls(racine)
 
+    @insister
     def enregistrer(self, message: str, chemins: Iterable[str], auteur: str) -> str:
         """Crée un commit avec ces fichiers, relatifs à la racine, et renvoie son identifiant.
 
@@ -117,11 +133,13 @@ class Depot:
             )
         return identifiant.decode("ascii")
 
+    @insister
     def tete(self) -> str:
         """Renvoie l'identifiant du dernier commit."""
         with self._ouvrir() as depot:
-            return depot.head().decode("ascii")
+            return _lire_tete(depot).decode("ascii")
 
+    @insister
     def commits(self) -> list[Commit]:
         """Renvoie tous les commits, du plus ancien au plus récent.
 
@@ -129,7 +147,7 @@ class Depot:
         l'historique prend près d'une seconde sur quelques milliers de commits.
         """
         with self._verrou, self._ouvrir() as depot:
-            tete = depot.head()
+            tete = _lire_tete(depot)
             if tete == self._tete_connue:
                 return list(self._commits)
 
@@ -137,16 +155,21 @@ class Depot:
             if self._tete_connue is not None:
                 nouveaux = [
                     entree.commit
-                    for entree in depot.get_walker(exclude=[self._tete_connue])
+                    for entree in depot.get_walker(
+                        include=[tete], exclude=[self._tete_connue]
+                    )
                 ][::-1]
             # L'historique doit prolonger celui qu'on connaît. Sinon, on relit tout.
             if nouveaux and nouveaux[0].parents == [self._tete_connue]:
                 self._commits.extend(nouveaux)
             else:
-                self._commits = [entree.commit for entree in depot.get_walker()][::-1]
+                self._commits = [
+                    entree.commit for entree in depot.get_walker(include=[tete])
+                ][::-1]
             self._tete_connue = tete
             return list(self._commits)
 
+    @insister
     def contenu(self, commit: str | bytes, chemin: str) -> bytes | None:
         """Renvoie un fichier tel qu'il était à un commit, ou None s'il n'existait pas."""
         identifiant = commit.encode("ascii") if isinstance(commit, str) else commit
@@ -160,16 +183,18 @@ class Depot:
                 return None
             return depot[objet].data
 
+    @insister
     def contenu_actuel(self, chemin: str) -> bytes | None:
         """Renvoie un fichier tel qu'il est dans le dernier commit."""
         with self._ouvrir() as depot:
-            tete = depot.head()
+            tete = _lire_tete(depot)
         return self.contenu(tete, chemin)
 
+    @insister
     def fichiers_suivis(self, prefixe: str = "") -> dict[str, bytes]:
         """Renvoie le contenu des fichiers du dernier commit, éventuellement d'un dossier."""
         with self._ouvrir() as depot:
-            arbre = depot[depot.head()].tree
+            arbre = depot[_lire_tete(depot)].tree
             return {
                 entree.path.decode("utf-8"): depot[entree.sha].data
                 for entree in iter_tree_contents(depot.object_store, arbre)

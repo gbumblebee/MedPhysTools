@@ -4,6 +4,9 @@ import ntpath
 import os
 import re
 import tempfile
+import time
+from collections.abc import Callable
+from functools import wraps
 from pathlib import Path
 
 _NOMS_RESERVES = {
@@ -16,6 +19,8 @@ _NOMS_RESERVES = {
 }
 _CARACTERES_INTERDITS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 _LONGUEUR_MAX = 255
+# Attentes successives, en secondes, devant un fichier occupé : 1 s en tout.
+_PAUSES = (0.01, 0.02, 0.05, 0.1, 0.2, 0.3, 0.32)
 
 
 class NomInvalide(ValueError):
@@ -44,6 +49,32 @@ def verifier_nom_windows(nom: str) -> str:
     return nom
 
 
+def insister[**P, R](fonction: Callable[P, R]) -> Callable[P, R]:
+    """Réessaie un court moment une opération refusée parce qu'un fichier est occupé.
+
+    Sous Windows, un fichier ne se remplace pas pendant qu'un autre logiciel le lit, et ne
+    se lit pas à l'instant où il est remplacé : l'accès est refusé, pour quelques
+    millisecondes. Un vrai refus, faute de droits, est levé après une seconde.
+    """
+
+    @wraps(fonction)
+    def patiente(*args: P.args, **kwargs: P.kwargs) -> R:
+        for pause in _PAUSES if os.name == "nt" else ():
+            try:
+                return fonction(*args, **kwargs)
+            except PermissionError:
+                time.sleep(pause)
+        return fonction(*args, **kwargs)
+
+    return patiente
+
+
+@insister
+def remplacer_fichier(source: Path | str, cible: Path) -> None:
+    """Remplace un fichier d'un seul coup, même si un autre logiciel est en train de le lire."""
+    os.replace(source, cible)
+
+
 def ecrire_atomique(chemin: Path, texte: str) -> None:
     """Écrit un fichier texte en entier ou pas du tout.
 
@@ -59,7 +90,7 @@ def ecrire_atomique(chemin: Path, texte: str) -> None:
             fichier.write(texte.encode("utf-8"))
             fichier.flush()
             os.fsync(fichier.fileno())
-        os.replace(temporaire, chemin)
+        remplacer_fichier(temporaire, chemin)
     except BaseException:
         Path(temporaire).unlink(missing_ok=True)
         raise

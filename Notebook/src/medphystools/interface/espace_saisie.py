@@ -32,7 +32,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from medphystools.archive import Archive, PageRefusee
+from medphystools.archive import Archive, EtatPage, PageRefusee
 from medphystools.edition import (
     conflits_de_noms,
     date_saisie_vers_mesure,
@@ -343,6 +343,7 @@ class EspaceSaisie(QWidget):
         super().__init__(parent)
         self.archive: Archive | None = None
         self.page: Page | None = None
+        self._etat_lu: EtatPage | None = None
         self.gabarit: Gabarit | None = None
         self._chargement = False
         self.pieces = PiecesDeLaPage(self)
@@ -684,6 +685,8 @@ class EspaceSaisie(QWidget):
     def _charger(self, page: Page) -> None:
         """Affiche une page, sans considérer cet affichage comme une modification."""
         self._minuteur.stop()
+        self._etat_lu = self.archive.etat_page(page.id)
+        page = self._etat_lu.page
         self._chargement = True
         self.page = page
         self.pieces.charger(self.archive, page, self._pieces_affichees)
@@ -958,12 +961,19 @@ class EspaceSaisie(QWidget):
                 for editeur in self.editeurs()
                 for nom, donnees in editeur.donnees_tableaux().items()
             }
-            self.archive.modifier_page(page, motif=motif, tableaux=tableaux)
-            self.page = self.archive.lire_page(page.id)
+            self.archive.modifier_page(
+                page, motif=motif, tableaux=tableaux, depuis=self._etat_lu
+            )
+            self._etat_lu = self.archive.etat_page(page.id)
+            self.page = self._etat_lu.page
         except _ERREURS_ENREGISTREMENT as erreur:
             self.afficher_erreur(message_erreur(erreur))
             self._actualiser_etat()
             return False
+        # Ces pièces viennent de l'archive : ce n'est pas une saisie à enregistrer.
+        self._chargement = True
+        self.pieces.reprendre(self.page.pieces_jointes)
+        self._chargement = False
         for editeur in self.editeurs():
             editeur.enregistre(self.page)
         self._actualiser_etat()
@@ -1029,7 +1039,7 @@ class EspaceSaisie(QWidget):
     def annuler_modifications(self) -> None:
         """Revient à la dernière version enregistrée."""
         if self.page is not None:
-            self._charger(self.page)
+            self.recharger()
 
     def demander_validation(self) -> bool:
         """Enregistre le brouillon, demande confirmation, puis valide la page."""
@@ -1051,7 +1061,7 @@ class EspaceSaisie(QWidget):
         if not self._confirmer("Valider la page", question):
             return False
         try:
-            page = self.archive.valider_page(self.page.id)
+            page = self.archive.valider_page(self.page.id, depuis=self._etat_lu)
         except _ERREURS_ENREGISTREMENT as erreur:
             self.afficher_erreur(message_erreur(erreur))
             return False

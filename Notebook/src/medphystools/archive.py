@@ -8,10 +8,11 @@ import json
 import os
 import re
 import shutil
-import threading
 import tomllib
 import unicodedata
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import AbstractContextManager
+from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from functools import wraps
 from importlib import resources
@@ -28,6 +29,8 @@ from medphystools.disque import (
     chemin_affichable,
     chemin_long,
     ecrire_atomique,
+    insister,
+    remplacer_fichier,
     verifier_nom_windows,
 )
 from medphystools.duplication import page_dupliquee
@@ -80,6 +83,7 @@ from medphystools.tableaux import (
     ecrire_csv,
     lire_csv,
 )
+from medphystools.verrou import verrou_de_l_archive
 
 VERSION_FORMAT = 1
 _LONGUEUR_MAX_SUJET = 40
@@ -112,8 +116,24 @@ class PageRefusee(ValueError):
     """La page ne peut pas être enregistrée dans cette archive."""
 
 
+class PageModifieeAilleurs(PageRefusee):
+    """La page a changé dans l'archive depuis qu'elle a été ouverte pour être modifiée."""
+
+
 class GabaritIntrouvable(KeyError):
     """Aucun gabarit ne porte cette référence dans l'archive."""
+
+
+@dataclass(frozen=True)
+class EtatPage:
+    """Une page telle qu'elle a été lue, avec l'empreinte de ses tableaux.
+
+    Le logiciel qui la modifie ensuite le présente à l'enregistrement : l'archive voit ainsi
+    si un autre logiciel l'a changée entre-temps.
+    """
+
+    page: Page
+    tableaux: dict[str, str]
 
 
 class Configuration(BaseModel):
@@ -135,6 +155,7 @@ def _ecrire_configuration(racine: Path, configuration: Configuration) -> None:
     ecrire_atomique(racine / _FICHIER_CONFIGURATION, tomli_w.dumps(contenu))
 
 
+@insister
 def _lire_configuration(racine: Path) -> Configuration:
     """Lit `archive.toml` et vérifie d'abord sa version.
 
@@ -264,14 +285,14 @@ def _ecriture[**P, R](
 ) -> Callable[Concatenate["Archive", P], R]:
     """Réserve l'archive le temps d'écrire des fichiers et d'en faire le commit.
 
-    La vérification à l'ouverture tourne dans un autre fil : sans cela, elle verrait un
-    fichier écrit mais pas encore commité comme une modification hors du logiciel, et
-    deux commits simultanés se refuseraient l'un l'autre.
+    La vérification à l'ouverture tourne dans un autre fil, et MedPhysAnalysis dans un autre
+    programme : sans cela, un fichier écrit mais pas encore commité passerait pour une
+    modification hors du logiciel, et deux commits simultanés se refuseraient l'un l'autre.
     """
 
     @wraps(methode)
     def reservee(archive: "Archive", *args: P.args, **kwargs: P.kwargs) -> R:
-        with archive._verrou_ecriture:
+        with archive.reserver_ecriture():
             return methode(archive, *args, **kwargs)
 
     return reservee
@@ -282,7 +303,7 @@ class Archive:
 
     def __init__(self, chemin: str | Path) -> None:
         self.racine = chemin_long(chemin)
-        self._verrou_ecriture = threading.RLock()
+        self._verrou_ecriture = verrou_de_l_archive(self.racine)
         self.configuration = _lire_configuration(self.racine)
         self._depot = Depot(self.racine)
         self._index = Index(self.racine / "index.sqlite", self.racine / "pages")
@@ -344,6 +365,13 @@ class Archive:
             raise
         return cls(racine)
 
+    def reserver_ecriture(self) -> AbstractContextManager[None]:
+        """Réserve l'archive : aucun autre logiciel n'y écrit pendant le bloc `with`.
+
+        Lève `ArchiveOccupee` si un autre logiciel ne la libère pas dans le délai d'attente.
+        """
+        return self._verrou_ecriture.prendre()
+
     # --- Machines --------------------------------------------------------------
 
     @_ecriture
@@ -354,6 +382,10 @@ class Archive:
                 f"Machine « {machine} » invalide : le format attendu est "
                 "site.service.modalite.fabricant-modele.numero-serie."
             )
+        if machine in self.configuration.machines:
+            return
+        # Un autre logiciel a pu déclarer une machine depuis l'ouverture : la garder.
+        self.configuration = _lire_configuration(self.racine)
         if machine in self.configuration.machines:
             return
         machines = (*self.configuration.machines, machine)
@@ -448,6 +480,9 @@ class Archive:
             depuis_json(vers_json(page))
         except ValidationError as erreur:
             raise PageRefusee(f"Page invalide, non enregistrée : {erreur}") from erreur
+        if page.machine is not None and page.machine not in self.configuration.machines:
+            # Elle a pu être déclarée par un autre logiciel depuis l'ouverture.
+            self.configuration = _lire_configuration(self.racine)
         if page.machine is not None and page.machine not in self.configuration.machines:
             raise PageRefusee(
                 f"Machine « {page.machine} » non déclarée dans l'archive : la déclarer d'abord."
@@ -654,6 +689,40 @@ class Archive:
                     )
         return tuple(modifications)
 
+    def _empreintes_tableaux(self, page: Page) -> dict[str, str]:
+        dossier = self._dossier_page(page.id)
+        return {
+            g.fichier: empreinte_fichier(dossier / g.fichier)
+            for g in page.mesures
+            if isinstance(g, Tableau) and (dossier / g.fichier).is_file()
+        }
+
+    @insister
+    def etat_page(self, id_page: str) -> EtatPage:
+        """Lit une page pour la modifier : à donner ensuite à `modifier_page`."""
+        page = self.lire_page(id_page)
+        return EtatPage(page, self._empreintes_tableaux(page))
+
+    def _pieces_ajoutees_ailleurs(self, depuis: EtatPage) -> tuple[PieceJointe, ...]:
+        """Les pièces jointes ajoutées à la page depuis qu'elle a été lue.
+
+        C'est le seul changement compatible avec une modification en cours, et celui que
+        fait MedPhysAnalysis. Tout autre changement lève `PageModifieeAilleurs`.
+        """
+        actuel = self.etat_page(depuis.page.id)
+        connues = depuis.page.pieces_jointes
+        nombre = len(connues)
+        sans_ajouts = actuel.page.model_copy(
+            update={"pieces_jointes": actuel.page.pieces_jointes[:nombre]}
+        )
+        if sans_ajouts != depuis.page or actuel.tableaux != depuis.tableaux:
+            raise PageModifieeAilleurs(
+                f"La page « {depuis.page.id} » a été modifiée par un autre logiciel depuis "
+                "son ouverture. Rien n'a été enregistré, pour ne pas effacer cette "
+                "modification : noter la saisie à garder, puis rouvrir la page."
+            )
+        return actuel.page.pieces_jointes[nombre:]
+
     @_ecriture
     def modifier_page(
         self,
@@ -661,13 +730,25 @@ class Archive:
         motif: str | None = None,
         auteur: str | None = None,
         tableaux: Mapping[str, DonneesTableau] | None = None,
+        depuis: EtatPage | None = None,
     ) -> bool:
         """Enregistre une nouvelle version d'une page et renvoie True si elle a changé.
 
         `tableaux` donne les nouvelles données des tableaux modifiés. Un brouillon
         s'enregistre sans motif. Une page validée exige un motif et passe au statut
         « corrigée ». Sans changement, aucun commit n'est créé.
+
+        `depuis` est l'état lu avant la modification (`etat_page`). Les pièces jointes
+        ajoutées depuis par un autre logiciel sont gardées ; tout autre changement fait
+        refuser l'enregistrement, avec `PageModifieeAilleurs`.
         """
+        if depuis is not None:
+            ajoutees = self._pieces_ajoutees_ailleurs(depuis)
+            presentes = {p.chemin for p in page.pieces_jointes}
+            nouvelles = [p for p in ajoutees if p.chemin not in presentes]
+            page = page.model_copy(
+                update={"pieces_jointes": (*page.pieces_jointes, *nouvelles)}
+            )
         ancienne = self.lire_page(page.id)
         for champ in _CHAMPS_FIXES:
             if getattr(page, champ) != getattr(ancienne, champ):
@@ -730,8 +811,18 @@ class Archive:
         return True
 
     @_ecriture
-    def valider_page(self, id_page: str, auteur: str | None = None) -> Page:
-        """Fait passer un brouillon au statut « validée » et renvoie la page validée."""
+    def valider_page(
+        self,
+        id_page: str,
+        auteur: str | None = None,
+        depuis: EtatPage | None = None,
+    ) -> Page:
+        """Fait passer un brouillon au statut « validée » et renvoie la page validée.
+
+        Avec `depuis`, refuse de valider un contenu qu'un autre logiciel a changé entre-temps.
+        """
+        if depuis is not None:
+            self._pieces_ajoutees_ailleurs(depuis)
         ancienne = self.lire_page(id_page)
         if ancienne.statut != "brouillon":
             raise PageRefusee(f"La page « {id_page} » est déjà {ancienne.statut}.")
@@ -789,7 +880,7 @@ class Archive:
         suivis = list(self._depot.fichiers_suivis(f"pages/{id_page}/"))
         cible.parent.mkdir(exist_ok=True)
         gitignore = self._ignorer_corbeille()
-        self._dossier_page(id_page).rename(cible)
+        insister(self._dossier_page(id_page).rename)(cible)
         self._depot.enregistrer(
             message_commit("suppression", id_page, motif),
             [*suivis, *gitignore],
@@ -801,6 +892,7 @@ class Archive:
         """Renvoie le dossier où une page est réellement stockée."""
         return self._dossier_page(id_page)
 
+    @insister
     def lire_page(self, id_page: str) -> Page:
         """Relit une page d'après son identifiant."""
         chemin = self._dossier_page(id_page) / "page.json"
@@ -821,6 +913,7 @@ class Archive:
             raise ValueError(f"« {nom} » n'est pas un tableau.")
         return grandeur
 
+    @insister
     def lire_tableau(self, id_page: str, nom: str) -> pd.DataFrame:
         """Relit un tableau d'une page, avec ses unités dans `attrs["unites"]`."""
         tableau = self._tableau_de(self.lire_page(id_page), nom)
@@ -899,6 +992,7 @@ class Archive:
             f"{stockage.series_instance_uid} sur {stockage.noeud}."
         )
 
+    @_ecriture
     def importer_piece_jointe(
         self, id_page: str, source: str | Path, nom_fichier: str | None = None
     ) -> PieceJointe:
@@ -924,12 +1018,13 @@ class Archive:
             try:
                 shutil.copyfile(origine, temporaire)
                 verifier_empreinte(temporaire, empreinte)
-                os.replace(temporaire, cible)
+                remplacer_fichier(temporaire, cible)
             except BaseException:
                 temporaire.unlink(missing_ok=True)
                 raise
         return PieceJointe(chemin=f"pieces_jointes/{nom_fichier}", empreinte=empreinte)
 
+    @_ecriture
     def joindre_fichier(self, id_page: str, source: str | Path) -> PieceJointe:
         """Copie un fichier dans les pièces jointes, sans jamais refuser son nom.
 
@@ -1399,6 +1494,7 @@ class Archive:
             for _, fichier in _tableaux_du_json(page_json.read_bytes())
         ]
 
+    @insister
     def modifications_non_tracees(self) -> list[str]:
         """Liste les fichiers suivis qui diffèrent du dernier commit.
 
@@ -1480,7 +1576,6 @@ class Archive:
                     modifications.extend(_differences_csv_brutes(nom, avant, apres))
         return tuple(modifications)
 
-    @_ecriture
     def enregistrer_modifications_externes(self) -> list[str]:
         """Crée une nouvelle version de tout fichier suivi qui a changé hors du logiciel.
 
@@ -1493,6 +1588,15 @@ class Archive:
         Ouvrir une archive depuis un script n'appelle jamais cette méthode : la relire n'écrit
         rien. L'interface l'appelle à chaque ouverture.
         """
+        # Rien à enregistrer, le cas courant : inutile de réserver l'archive, ce qu'un
+        # partage en lecture seule refuserait.
+        if not self.modifications_non_tracees():
+            return []
+        return self._enregistrer_modifications_externes()
+
+    @_ecriture
+    def _enregistrer_modifications_externes(self) -> list[str]:
+        # Relu une fois l'archive réservée : un autre logiciel finissait peut-être d'écrire.
         fichiers = self.modifications_non_tracees()
         par_page: dict[str, list[str]] = {}
         for fichier in fichiers:

@@ -123,6 +123,10 @@ def _verifier(signaux: _Signaux, archive: Archive, enregistrer: bool) -> None:
                     signaux.enregistrement_automatique_echoue, archive, str(erreur)
                 )
         fichiers = archive.modifications_non_tracees()
+        if fichiers:
+            # Un autre logiciel finissait peut-être d'écrire : relire une fois son tour passé.
+            with contextlib.suppress(OSError), archive.reserver_ecriture():
+                fichiers = archive.modifications_non_tracees()
         archive.precharger_historique()
     except (OSError, ValueError, KeyError) as erreur:
         _emettre(signaux.verification_echouee, archive, str(erreur))

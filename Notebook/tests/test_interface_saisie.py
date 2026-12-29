@@ -1245,3 +1245,40 @@ def test_annuler_n_apparait_que_s_il_y_a_quelque_chose_a_annuler(validee):
     assert not validee.bouton_annuler.isHidden()
     validee.bouton_annuler.click()
     assert validee.bouton_annuler.isHidden()
+
+
+# --- Page modifiée par un autre logiciel ----------------------------------------------------
+
+
+def test_une_analyse_jointe_par_un_autre_logiciel_reste_dans_la_page(ouverte, tmp_path):
+    analyse = tmp_path / "analyse"
+    analyse.mkdir()
+    (analyse / "resultats.json").write_text("{}", encoding="utf-8")
+    ailleurs = Archive(ouverte.archive.racine)
+    ailleurs.joindre_dossier(ouverte.page.id, analyse, "analyses/essai")
+
+    ouverte.champ_titre.setText("Premier titre")
+    assert ouverte.enregistrer_maintenant()
+    ouverte.champ_titre.setText("Second titre")
+    assert ouverte.enregistrer_maintenant()
+
+    page = relue(ouverte)
+    assert page.titre == "Second titre"
+    assert [p.chemin for p in page.pieces_jointes] == [
+        "pieces_jointes/analyses/essai/resultats.json"
+    ]
+
+
+def test_une_page_modifiee_par_un_autre_logiciel_n_est_pas_ecrasee(ouverte):
+    ailleurs = Archive(ouverte.archive.racine)
+    ailleurs.modifier_page(modifier_champs(ouverte.page, description="Ailleurs"))
+
+    ouverte.champ_titre.setText("Ma saisie")
+    assert not ouverte.enregistrer_maintenant()
+
+    assert "autre logiciel" in ouverte.erreurs[-1]
+    assert ouverte.champ_titre.text() == "Ma saisie"
+    assert relue(ouverte).description == "Ailleurs"
+
+    assert ouverte.ouvrir_page(identifiant(ouverte))
+    assert ouverte.champ_description.text() == "Ailleurs"

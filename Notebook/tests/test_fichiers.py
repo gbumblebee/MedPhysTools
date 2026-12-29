@@ -99,7 +99,9 @@ def source(tmp_path):
 
 
 def fichiers_dans_le_magasin(arc):
-    return [f for f in (arc.racine / "objets").rglob("*") if f.is_file()]
+    # Les fichiers cachés sont ceux du logiciel : cache des empreintes et verrou.
+    fichiers = (arc.racine / "objets").rglob("*")
+    return [f for f in fichiers if f.is_file() and not f.name.startswith(".")]
 
 
 def etat_de_l_archive(arc):

@@ -151,7 +151,8 @@ Un graphe sans commentaire est signalé avant l'enregistrement, sans l'empêcher
 
 ## 9. Écriture partagée et rapidité
 
-- **Verrou entre logiciels.** Aujourd'hui, le verrou d'écriture d'une archive n'agit qu'à l'intérieur d'un programme. Notebook, Analysis et Suivi, ouverts en même temps ou sur deux PC, pourraient écrire ensemble. Le cœur du Notebook reçoit donc un verrou par fichier, pris pour toute écriture, qui nomme son détenteur. Un verrou abandonné après un arrêt brutal est expliqué, jamais cassé en silence. Les trois logiciels en profitent.
+- **Verrou entre logiciels** (étape 0, dans le cœur du Notebook). Toute écriture d'une archive, par n'importe lequel des trois logiciels et depuis n'importe quel PC, prend le même verrou. Il est posé par le système d'exploitation sur `objets/.verrou_ecriture`, que Git ne suit pas : si un logiciel s'arrête brutalement, le système le libère, et il n'y a jamais de verrou abandonné à effacer. Un logiciel qui attend plus de 10 s renonce sans rien écrire, et dit qui écrit : logiciel, ordinateur, utilisateur, heure. Un partage réseau qui ne gère pas les verrous refuse l'écriture.
+- **Page modifiée ailleurs.** Une page ouverte dans le Notebook garde les pièces jointes qu'un autre logiciel y ajoute. Si autre chose a changé, l'enregistrement est refusé et expliqué, sans rien effacer.
 - **Lecture légère.** Lire une analyse charge aujourd'hui toutes ses images. Suivi n'a besoin que de `resultats.json` et `analyse.json` : une fonction de lecture limitée aux grandeurs s'ajoute à `medphysanalysis`.
 - **Cache local**, sur le PC et non sur le réseau : les valeurs déjà lues, retrouvées par l'empreinte de leur fichier. Effaçable.
 - **Objectif**, à mesurer sur un vrai partage réseau : la liste de 20 machines s'affiche tout de suite et se complète en moins de 10 s une fois le cache rempli ; un tableau de bord s'ouvre en moins de 2 s.
