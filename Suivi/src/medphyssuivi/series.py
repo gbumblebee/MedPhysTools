@@ -27,6 +27,7 @@ from medphyssuivi.reglages import (
     CarteSuivie,
     Reglages,
     ReglagesEnregistres,
+    dans_l_unite,
     tracer,
 )
 
@@ -120,11 +121,15 @@ class SeriesMachine:
         return decisions[-1] if decisions else None
 
     def reglages_de(self, nom: str) -> Reglages:
-        """Les réglages à appliquer à une série : les derniers enregistrés, ou par défaut."""
+        """Les réglages à appliquer à une série : les derniers enregistrés, ou par défaut.
+
+        Ils sont donnés dans l'unité de la série. Lève `ValueError` si c'est impossible.
+        """
         decision = self.en_vigueur(nom)
-        return (
-            Reglages(self.series[nom].unite) if decision is None else decision.reglages
-        )
+        unite = self.series[nom].unite
+        if decision is None:
+            return Reglages(unite)
+        return dans_l_unite(decision.reglages, unite)
 
     def carte(self, nom: str) -> CarteSuivie:
         """La carte de contrôle d'une série, avec ses réglages en vigueur."""

@@ -1,4 +1,4 @@
-"""Fenêtre principale de MedPhysSuivi : le registre et la liste des machines."""
+"""Fenêtre principale de MedPhysSuivi : la liste des machines, et le tableau de bord."""
 
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QMenu,
     QMessageBox,
     QPushButton,
+    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -28,6 +29,7 @@ from medphyssuivi.extraits import CacheExtraits
 from medphyssuivi.interface import preferences
 from medphyssuivi.interface.dialogue_machine import DialogueMachine
 from medphyssuivi.interface.liste_machines import ListeMachines
+from medphyssuivi.interface.tableau_de_bord import TableauDeBord
 from medphyssuivi.registre import (
     Machine,
     Registre,
@@ -64,16 +66,33 @@ class FenetreSuivi(QMainWindow):
         textes.addWidget(self.etat)
         entete = QHBoxLayout()
         entete.addLayout(textes, stretch=1)
+        self.bouton_ouvrir = QPushButton("Tableau de bord")
+        self.bouton_ouvrir.setObjectName("principal")
+        self.bouton_ouvrir.setToolTip(
+            "Les cartes de contrôle de la machine choisie (double-clic)."
+        )
+        self.bouton_ouvrir.clicked.connect(self.ouvrir_machine)
         entete.addWidget(self.bouton_actualiser)
+        entete.addWidget(self.bouton_ouvrir)
 
         self.liste = ListeMachines(cache)
         self.liste.avancement.connect(self._montrer_avancement)
         self.liste.choix_change.connect(self._actualiser_actions)
         self.liste.menu_demande.connect(self._ouvrir_menu_machine)
-        contenu = QWidget()
-        disposition = QVBoxLayout(contenu)
+        self.liste.ouverture_demandee.connect(self.ouvrir_machine)
+        accueil = QWidget()
+        disposition = QVBoxLayout(accueil)
+        disposition.setContentsMargins(0, 0, 0, 0)
         disposition.addLayout(entete)
         disposition.addWidget(self.liste, stretch=1)
+        self.tableau = TableauDeBord(self.liste.cache)
+        self.tableau.retour_demande.connect(self.revenir_a_la_liste)
+        self.tableau.etat_relu.connect(self.liste.remplacer_etat)
+        self.pages = QStackedWidget()
+        self.pages.addWidget(accueil)
+        self.pages.addWidget(self.tableau)
+        contenu = QWidget()
+        QVBoxLayout(contenu).addWidget(self.pages)
         self.setCentralWidget(contenu)
         self._creer_menus()
         self._actualiser_actions()
@@ -114,13 +133,19 @@ class FenetreSuivi(QMainWindow):
         )
 
         self.menu_machine = self.menuBar().addMenu("&Machine")
+        self.action_ouvrir = self._action("Tableau de bord", self.ouvrir_machine)
         self.action_ajouter = self._action("Ajouter une machine…", self.demander_ajout)
         self.action_modifier = self._action("Modifier…", self.demander_modification)
         self.action_retirer = self._action(
             "Retirer du registre…", self.demander_retrait
         )
         self.menu_machine.addActions(
-            [self.action_ajouter, self.action_modifier, self.action_retirer]
+            [
+                self.action_ouvrir,
+                self.action_ajouter,
+                self.action_modifier,
+                self.action_retirer,
+            ]
         )
 
         affichage = self.menuBar().addMenu("&Affichage")
@@ -143,10 +168,14 @@ class FenetreSuivi(QMainWindow):
 
     def _actualiser_actions(self) -> None:
         ouvert = self.registre is not None
-        choisie = self.liste.machine_choisie() is not None
+        # Sur le tableau de bord, le registre ne se modifie pas.
+        en_liste = not self.sur_tableau()
+        choisie = en_liste and self.liste.machine_choisie() is not None
+        self.bouton_ouvrir.setEnabled(choisie)
+        self.action_ouvrir.setEnabled(choisie)
         self.bouton_actualiser.setEnabled(ouvert)
         self.action_actualiser.setEnabled(ouvert)
-        self.action_ajouter.setEnabled(ouvert)
+        self.action_ajouter.setEnabled(ouvert and en_liste)
         self.action_modifier.setEnabled(choisie)
         self.action_retirer.setEnabled(choisie)
 
@@ -205,7 +234,28 @@ class FenetreSuivi(QMainWindow):
         preferences.retenir("dernier_registre", str(chemin))
         return True
 
+    # --- Tableau de bord ----------------------------------------------------------------------
+
+    def sur_tableau(self) -> bool:
+        return self.pages.currentWidget() is self.tableau
+
+    def ouvrir_machine(self) -> None:
+        """Montre les cartes de contrôle de la machine choisie."""
+        machine = self.liste.machine_choisie()
+        if machine is None or self.registre is None:
+            return
+        self.pages.setCurrentWidget(self.tableau)
+        self.tableau.ouvrir(self.registre, machine)
+        self._actualiser_actions()
+
+    def revenir_a_la_liste(self) -> None:
+        self.tableau.fermer()
+        self.pages.setCurrentIndex(0)
+        self._actualiser_actions()
+
     def _installer(self, registre: Registre) -> None:
+        if self.sur_tableau():
+            self.revenir_a_la_liste()
         self.registre = registre
         self.titre.setText(registre.site or registre.chemin.stem)
         self.titre.setToolTip(str(registre.chemin))
@@ -213,7 +263,10 @@ class FenetreSuivi(QMainWindow):
         self._actualiser_actions()
 
     def actualiser(self) -> bool:
-        """Relit le registre, qu'un autre PC a pu changer, puis les cahiers."""
+        """Relit ce qui est affiché : le tableau de bord, ou le registre et ses cahiers."""
+        if self.sur_tableau():
+            self.tableau.actualiser()
+            return True
         return self.registre is not None and self.ouvrir_registre(self.registre.chemin)
 
     def _montrer_avancement(self, lues: int, total: int) -> None:
@@ -265,6 +318,7 @@ class FenetreSuivi(QMainWindow):
 
     def closeEvent(self, evenement: QCloseEvent) -> None:  # noqa: N802 - nom imposé par Qt
         self.liste.arreter()
+        self.tableau.fermer()
         super().closeEvent(evenement)
 
 

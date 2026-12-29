@@ -10,7 +10,9 @@ from medphysanalysis.suivi import ACTION, EXCLU, SANS_LIMITE
 from medphystools import Archive
 
 from medphyssuivi.enregistrement import (
+    Choix,
     ReglagesModifiesAilleurs,
+    enregistrer_choix,
     enregistrer_reglages,
 )
 from medphyssuivi.extraits import CacheExtraits
@@ -356,3 +358,33 @@ def test_des_reglages_modifies_a_la_main_sont_signales(cahier, suivi):
     )
     (probleme,) = lire_series(cahier).problemes
     assert "hors du logiciel" in probleme
+
+
+def test_plusieurs_choix_s_ecrivent_tous_ou_pas_du_tout(cahier, suivi, controler):
+    controler(0, 5.0, script="autre")
+    machine = lire_series(cahier)
+    choix = [
+        Choix(serie, replace(machine.reglages_de(nom), affichee=True))
+        for nom, serie in machine.series.items()
+    ]
+    decider(cahier, reference_courte, "Alice")  # entre-temps, sur la seconde série
+    commit = cahier.dernier_commit()
+
+    with pytest.raises(ReglagesModifiesAilleurs):
+        enregistrer_choix(cahier, choix, "Bob")
+    assert cahier.dernier_commit() == commit
+
+    (decision,) = enregistrer_choix(
+        cahier, [c for c in choix if c.serie.nom != NOM], "Bob"
+    )
+    assert decision.serie == "autre.a"
+
+
+def test_une_reference_recalculee_laisse_une_trace(cahier, suivi, controler):
+    """Toute décision enregistre le nouveau centre : l'historique doit le dire."""
+    decider(cahier, reference_courte)
+    controler(1, 11.0, page=suivi[1], rang=1)
+    decision = decider(cahier, lambda r, _p: replace(r, tolerance=5.0))
+    assert "tolérance" in decision.motif
+    assert "centre et σ recalculés" in decision.motif
+    assert lire_series(cahier).carte(NOM).avertissements == ()

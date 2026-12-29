@@ -26,20 +26,13 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from medphyssuivi.dessin import COULEURS
 from medphyssuivi.etat import LIBELLES, EtatMachine, Niveau, lire_etat
 from medphyssuivi.extraits import CacheExtraits
 from medphyssuivi.registre import Machine, Registre
 
 LECTURES_SIMULTANEES = 4
 COLONNES = ("Machine", "État", "Dernier contrôle", "Hors limites", "À signaler")
-# Lisibles sur les deux thèmes. La couleur est toujours doublée d'un texte.
-COULEURS = {
-    Niveau.HORS_TOLERANCE: "#9b6bc4",
-    Niveau.ACTION: "#d6453a",
-    Niveau.ALERTE: "#e08e00",
-    Niveau.CONFORME: "#2e933c",
-    Niveau.NON_JUGE: "#8a94a0",
-}
 _ROLE_MACHINE = Qt.ItemDataRole.UserRole
 
 
@@ -70,6 +63,7 @@ class ListeMachines(QWidget):
 
     choix_change = Signal()
     menu_demande = Signal(QPoint)
+    ouverture_demandee = Signal()
     avancement = Signal(int, int)
 
     def __init__(self, cache: CacheExtraits | None = None) -> None:
@@ -98,6 +92,8 @@ class ListeMachines(QWidget):
             lambda p: self.menu_demande.emit(self.arbre.viewport().mapToGlobal(p))
         )
         self.arbre.currentItemChanged.connect(lambda *_: self._sur_choix())
+        # `itemActivated` : double-clic, ou touche Entrée.
+        self.arbre.itemActivated.connect(self._sur_activation)
         entete = self.arbre.header()
         entete.setStretchLastSection(True)
         for colonne in range(len(COLONNES) - 1):
@@ -250,6 +246,14 @@ class ListeMachines(QWidget):
         total = len(self.registre.machines)
         self.avancement.emit(total - len(self._attendues), total)
 
+    def remplacer_etat(self, etat: EtatMachine) -> None:
+        """Met à jour une machine relue par le tableau de bord."""
+        ligne = self.lignes().get(etat.machine.nom)
+        if ligne is not None and ligne.data(0, _ROLE_MACHINE) == etat.machine:
+            self.etats[etat.machine.nom] = etat
+            self._ecrire_etat(ligne, etat)
+            self._montrer_detail()
+
     def au_repos(self) -> bool:
         """Indique que toutes les machines ont été lues."""
         return not self._attendues
@@ -268,6 +272,10 @@ class ListeMachines(QWidget):
         ligne = self.lignes().get(nom)
         if ligne is not None:
             self.arbre.setCurrentItem(ligne)
+
+    def _sur_activation(self, ligne: QTreeWidgetItem) -> None:
+        if ligne.data(0, _ROLE_MACHINE) is not None:
+            self.ouverture_demandee.emit()
 
     def _sur_choix(self) -> None:
         self._montrer_detail()

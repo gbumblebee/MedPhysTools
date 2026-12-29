@@ -108,13 +108,17 @@ class ReglagesEnregistres:
 class CarteSuivie:
     """La carte de contrôle d'une série, et ce qu'il faut en dire.
 
-    `positions_exclues` donne, pour chaque point exclu retrouvé, sa position et son motif.
+    `positions_exclues` donne, pour chaque point exclu retrouvé, sa position et son motif ;
+    `exclus_perdus`, les points exclus qui ne se retrouvent plus. `reference_changee` dit que
+    le centre ou σ ont changé sans que personne ne l'ait décidé.
     """
 
     carte: CarteDeControle
     par_defaut: bool
     avertissements: tuple[str, ...]
     positions_exclues: dict[int, str] = field(default_factory=dict)
+    exclus_perdus: tuple[PointExclu, ...] = ()
+    reference_changee: bool = False
 
 
 def designer(point: "Point") -> PointDesigne:
@@ -260,8 +264,9 @@ def _positions_exclues(
     points: Sequence["Point"],
     exclus: Sequence[PointExclu],
     avertissements: list[str],
-) -> dict[int, str]:
+) -> tuple[dict[int, str], tuple[PointExclu, ...]]:
     positions: dict[int, str] = {}
+    perdus: list[PointExclu] = []
     for exclu in exclus:
         voulu = exclu.point
         memes = [
@@ -273,12 +278,13 @@ def _positions_exclues(
         if exactes:
             positions[exactes[0]] = exclu.motif
             continue
+        perdus.append(exclu)
         raison = "a changé de valeur" if memes else "est introuvable"
         avertissements.append(
             f"Le point exclu du {voulu.date:%d/%m/%Y} ({exclu.motif}) {raison} : il n'est "
             "plus exclu."
         )
-    return positions
+    return positions, tuple(perdus)
 
 
 def tracer(
@@ -291,7 +297,7 @@ def tracer(
     """
     avertissements: list[str] = []
     reglages = dans_l_unite(reglages, serie.unite)
-    exclues = _positions_exclues(serie.points, reglages.exclus, avertissements)
+    exclues, perdus = _positions_exclues(serie.points, reglages.exclus, avertissements)
     carte = carte_de_controle(
         [p.date for p in serie.points],
         [p.valeur for p in serie.points],
@@ -305,9 +311,10 @@ def tracer(
         exclus=Exclusion(exclues, len(serie.points)),
         exclusion=serie.nom,
     )
-    if enregistres is not None and _reference_changee(
+    changee = enregistres is not None and _reference_changee(
         enregistres, reglages, carte, serie.unite
-    ):
+    )
+    if changee:
         avertissements.append(
             "Le centre ou σ ont changé depuis le "
             f"{enregistres.date:%d/%m/%Y}, sans changement de réglage : une mesure de la "
@@ -318,6 +325,8 @@ def tracer(
         enregistres is None,
         (*avertissements, *carte.avertissements),
         exclues,
+        perdus,
+        changee,
     )
 
 

@@ -104,6 +104,7 @@ pieces_jointes/suivis/2026-12-29T10-02-15_activimetre_linearite.ecart_max/
 - Un point est désigné par sa page, sa date et sa valeur, jamais par son rang : l'ajout d'une mesure ne décale rien. Un point exclu introuvable ou dont la valeur a changé est signalé, et n'est plus exclu.
 - Si la première mesure de référence est introuvable, la référence commence à la mesure suivante, et la carte le signale.
 - Une fois la référence complète, si le centre ou σ recalculés diffèrent de ceux enregistrés, une analyse de la période de référence a été refaite ou ajoutée : la carte le signale.
+- **Accepter ou oublier.** Dans les réglages, on accepte un centre et un σ recalculés, et on oublie une exclusion dont le point ne se retrouve plus : l'avertissement disparaît, la décision reste. Toute autre décision prise pendant qu'un centre a changé le note aussi.
 - Le motif décrit automatiquement ce qui change, et se complète, comme dans MedPhysAnalysis. Il est à écrire soi-même pour exclure un point ou le réintégrer.
 
 ## 7. Interface
@@ -129,6 +130,10 @@ Le détail de la machine choisie donne ses grandeurs affichées, les avertisseme
 ### 7.2 Tableau de bord d'une machine
 
 - Une carte de contrôle par grandeur affichée, avec la même période en abscisse, en **dates**. Filtres : période, script, grandeurs hors limites.
+- L'état d'un point se lit à sa forme et à sa couleur : rond conforme, triangle alerte, losange action, carré hors tolérance, croix exclu. Un point historique est creux. La période de référence a un fond gris.
+- La période choisie ne change que le dessin : centre, σ et états restent calculés sur toute la série.
+- *Grandeurs à afficher…* liste celles du cahier. Celles laissées non cochées ne sont plus signalées comme nouvelles.
+- Chaque carte rappelle la dernière décision, avec son auteur et sa date ; *Décisions…* les montre toutes.
 - Au survol d'un point : date, valeur ± U, écart en σ, statut, page, version du script, commentaire ou motif d'exclusion.
 - Au clic sur un point :
 

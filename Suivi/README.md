@@ -1,8 +1,8 @@
 # MedPhysSuivi
 
 Suivi des machines dans le temps, à partir des analyses enregistrées dans les cahiers
-MedPhysNotebook. En cours de développement : la liste des machines existe,
-pas encore les cartes de contrôle.
+MedPhysNotebook. En cours de développement : la liste des machines et leur
+tableau de bord existent, pas encore le bilan imprimé.
 
 - **Installer :** depuis ce dossier, `uv sync`.
 - **Découvrir :** `uv run python exemples/creer_demo.py` crée un registre de trois machines

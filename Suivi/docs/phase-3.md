@@ -1,6 +1,6 @@
 # Phase 3 — MedPhysSuivi : découpage en étapes
 
-**État au 2026-12-29 : étapes 0 à 2 terminées. Étape 3 codée ; reste l'essai de l'utilisateur sur son partage réseau. Étapes 4 et 5 terminées ; prochaine : étape 6.**
+**État au 2026-12-29 : étapes 0 à 2 terminées. Étape 3 codée ; reste l'essai de l'utilisateur sur son partage réseau. Étapes 4 à 6 terminées ; prochaine : étape 7.**
 
 **Objectif :** voir d'un clic l'évolution de toutes les machines d'un site, et en tirer un bilan commenté enregistré dans leur cahier.
 
@@ -53,7 +53,7 @@ Référence : [cahier des charges de MedPhysSuivi](cahier-des-charges.md).
 
 ### 6. Interface : tableau de bord
 
-**Contenu :** cartes avec un axe de dates, filtres, info-bulles, référence, tolérance et exclusion à la souris.
+**Contenu :** cartes avec un axe de dates, filtres, info-bulles, référence, tolérance et exclusion à la souris. Dessin sans Qt (`dessin.py`), repris par le bilan.
 
 **Validée quand :** une référence choisie sur un point change les limites et se retrouve à la réouverture ; une exclusion sans motif est refusée.
 

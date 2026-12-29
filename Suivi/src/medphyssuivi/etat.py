@@ -9,7 +9,14 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import IntEnum
 
-from medphysanalysis.suivi import ACTION, ALERTE, CONFORME, EXCLU, SANS_VALEUR
+from medphysanalysis.suivi import (
+    ACTION,
+    ALERTE,
+    CONFORME,
+    EXCLU,
+    SANS_LIMITE,
+    SANS_VALEUR,
+)
 
 from medphyssuivi.extraits import CacheExtraits, en_une_ligne
 from medphyssuivi.registre import Machine, Registre, examiner_cahier
@@ -33,6 +40,13 @@ LIBELLES: Mapping[Niveau, str] = {
     Niveau.ALERTE: "Alerte (> 2σ)",
     Niveau.ACTION: "Action (> 3σ)",
     Niveau.HORS_TOLERANCE: "Hors tolérance",
+}
+
+
+_NIVEAUX: Mapping[str, Niveau] = {
+    ACTION: Niveau.ACTION,
+    ALERTE: Niveau.ALERTE,
+    CONFORME: Niveau.CONFORME,
 }
 
 
@@ -75,6 +89,20 @@ class EtatMachine:
         return sum(g.niveau >= Niveau.ALERTE for g in self.grandeurs)
 
 
+def niveau_du_point(suivie: CarteSuivie, position: int) -> Niveau:
+    """L'état d'une mesure. Un point exclu ou sans valeur n'est pas jugé."""
+    tableau = suivie.carte.tableau
+    statut = tableau["statut"].iloc[position]
+    if statut in (EXCLU, SANS_VALEUR):
+        return Niveau.NON_JUGE
+    if tableau["hors_tolerance"].iloc[position]:
+        return Niveau.HORS_TOLERANCE
+    if statut == SANS_LIMITE:
+        verifiee = tolerance_verifiee(suivie)
+        return Niveau.CONFORME if verifiee else Niveau.NON_JUGE
+    return _NIVEAUX[statut]
+
+
 def juger(suivie: CarteSuivie) -> tuple[Niveau, int | None]:
     """L'état d'une carte, et la position de la mesure jugée : la dernière non exclue."""
     tableau = suivie.carte.tableau
@@ -85,18 +113,7 @@ def juger(suivie: CarteSuivie) -> tuple[Niveau, int | None]:
     ]
     if not comptees:
         return Niveau.NON_JUGE, None
-    derniere = comptees[-1]
-    if tableau["hors_tolerance"].iloc[derniere]:
-        return Niveau.HORS_TOLERANCE, derniere
-    niveaux = {
-        ACTION: Niveau.ACTION,
-        ALERTE: Niveau.ALERTE,
-        CONFORME: Niveau.CONFORME,
-    }
-    niveau = niveaux.get(tableau["statut"].iloc[derniere], Niveau.NON_JUGE)
-    if niveau is Niveau.NON_JUGE and tolerance_verifiee(suivie):
-        niveau = Niveau.CONFORME
-    return niveau, derniere
+    return niveau_du_point(suivie, comptees[-1]), comptees[-1]
 
 
 def tolerance_verifiee(suivie: CarteSuivie) -> bool:
@@ -155,16 +172,21 @@ def lire_etat(
         if cahier.archive is None:
             return EtatMachine(machine, False, cahier.probleme)
         series = lire_series(cahier.archive, cache, rapide=True)
-        grandeurs, avertissements = etat_des_grandeurs(series)
+        return etat_de(machine, cahier.probleme, series)
     except Exception as erreur:  # noqa: BLE001 - une machine ne doit pas bloquer les autres
         return EtatMachine(
             machine, False, f"Lecture impossible : {en_une_ligne(erreur)}"
         )
+
+
+def etat_de(machine: Machine, probleme: str, series: SeriesMachine) -> EtatMachine:
+    """L'état d'une machine dont le cahier est déjà lu."""
+    grandeurs, avertissements = etat_des_grandeurs(series)
     dates = [point.date for s in series.series.values() for point in s.points]
     return EtatMachine(
         machine=machine,
         accessible=True,
-        probleme=cahier.probleme,
+        probleme=probleme,
         grandeurs=grandeurs,
         dernier_controle=max(dates, default=None),
         nouvelles=tuple(series.nouvelles),
