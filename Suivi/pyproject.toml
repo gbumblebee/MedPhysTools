@@ -15,6 +15,7 @@ dependencies = [
 ]
 
 [project.scripts]
+medphyssuivi = "medphyssuivi.interface.application:main"
 medphyssuivi-essai = "medphyssuivi.essai_reseau:main"
 
 [build-system]

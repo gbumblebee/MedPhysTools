@@ -120,9 +120,11 @@ L'état d'une machine est le plus grave de ses grandeurs affichées, sur leur **
 | Action | elle dépasse 3σ | rouge |
 | Alerte | elle dépasse 2σ | orange |
 | Conforme | aucun des cas précédents | vert |
-| Non jugé | ni σ, ni tolérance | gris |
+| Non jugé | ni σ, ni tolérance vérifiable, ou aucune grandeur affichée | gris |
 
-L'ordre du tableau est celui de la gravité. La couleur est toujours doublée d'un texte.
+L'ordre du tableau est celui de la gravité. La couleur est toujours doublée d'un texte. Une grandeur affichée qui ne peut plus être jugée est comptée dans la colonne « À signaler », même si les autres sont conformes. Un cahier injoignable est grisé, avec la raison ; il n'a pas d'état.
+
+Le détail de la machine choisie donne ses grandeurs affichées, les avertissements et les grandeurs dont l'affichage reste à choisir.
 
 ### 7.2 Tableau de bord d'une machine
 

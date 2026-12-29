@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Une carte de contrôle : centre, limites à 2σ et 3σ, et un point hors limites.
+       Mêmes couleurs que MedPhysNotebook et MedPhysAnalysis. -->
+  <rect x="40" y="56" width="432" height="400" rx="40" fill="#0f4c5c"/>
+  <rect x="72" y="88" width="368" height="336" rx="16" fill="#fbfbf7"/>
+  <g stroke-width="8" stroke-dasharray="18 12">
+    <line x1="96" y1="136" x2="416" y2="136" stroke="#c0392b"/>
+    <line x1="96" y1="186" x2="416" y2="186" stroke="#e08e00"/>
+    <line x1="96" y1="334" x2="416" y2="334" stroke="#e08e00"/>
+    <line x1="96" y1="384" x2="416" y2="384" stroke="#c0392b"/>
+  </g>
+  <line x1="96" y1="260" x2="416" y2="260" stroke="#8aa4a9" stroke-width="7"/>
+  <path d="M118 276 L178 236 L238 288 L298 244 L350 210 L392 118" fill="none" stroke="#17313a" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/>
+  <g fill="#17313a">
+    <circle cx="118" cy="276" r="16"/><circle cx="178" cy="236" r="16"/>
+    <circle cx="238" cy="288" r="16"/><circle cx="298" cy="244" r="16"/>
+    <circle cx="350" cy="210" r="16"/>
+  </g>
+  <circle cx="392" cy="118" r="25" fill="#c0392b" stroke="#fbfbf7" stroke-width="9"/>
+</svg>

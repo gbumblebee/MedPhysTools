@@ -1,11 +1,14 @@
 # MedPhysSuivi
 
 Suivi des machines dans le temps, à partir des analyses enregistrées dans les cahiers
-MedPhysNotebook. En cours de développement : le cœur existe, pas encore l'interface.
+MedPhysNotebook. En cours de développement : la liste des machines existe,
+pas encore les cartes de contrôle.
 
 - **Installer :** depuis ce dossier, `uv sync`.
 - **Découvrir :** `uv run python exemples/creer_demo.py` crée un registre de trois machines
   fictives dans `~/Demo_MedPhysSuivi`.
+- **Lancer :** `uv run medphyssuivi`, puis Fichier > Ouvrir un registre ; ou donner son chemin :
+  `uv run medphyssuivi ~/Demo_MedPhysSuivi/machines.toml`.
 
 ## Essayer son partage réseau
 
@@ -20,7 +23,8 @@ second doit afficher RÉUSSI.
 
 ## Le registre des machines
 
-Un fichier TOML, en général sur un partage réseau. Il se modifie à la main :
+Un fichier TOML, en général sur un partage réseau. Il se modifie dans
+le logiciel (menu Machine) ou à la main :
 
 ```toml
 version = 1

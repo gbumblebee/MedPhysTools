@@ -1,6 +1,6 @@
 # Phase 3 — MedPhysSuivi : découpage en étapes
 
-**État au 2026-12-29 : étapes 0 à 2 terminées. Étape 3 codée ; reste l'essai de l'utilisateur sur son partage réseau. Étape 4 terminée ; prochaine : étape 5.**
+**État au 2026-12-29 : étapes 0 à 2 terminées. Étape 3 codée ; reste l'essai de l'utilisateur sur son partage réseau. Étapes 4 et 5 terminées ; prochaine : étape 6.**
 
 **Objectif :** voir d'un clic l'évolution de toutes les machines d'un site, et en tirer un bilan commenté enregistré dans leur cahier.
 
@@ -46,6 +46,8 @@ Référence : [cahier des charges de MedPhysSuivi](cahier-des-charges.md).
 **Validée quand :** un réglage relu redonne la même carte ; une mesure ajoutée ne décale pas une exclusion ; une valeur changée est signalée ; seules des pièces jointes s'ajoutent au cahier.
 
 ### 5. Interface : liste des machines
+
+**Contenu :** état d'une machine (`etat.py`, sans Qt), fenêtre, registre modifiable, lecture des cahiers en arrière-plan.
 
 **Validée quand :** chaque état du tableau 7.1 s'affiche, texte compris ; un cahier absent ne bloque ni la liste ni les autres machines.
 
