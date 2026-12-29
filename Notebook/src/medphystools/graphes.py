@@ -64,6 +64,7 @@ class RepereIndicateur:
     nom: str
     x: float | None
     y: float
+    couleur: str = ""  # vide : la couleur du thème
 
 
 @dataclass(frozen=True)

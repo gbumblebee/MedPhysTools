@@ -56,7 +56,9 @@ def donnees_graphe(graphe: Graphe, k: float) -> DonneesGraphe:
         z=_axe(graphe.z, k) if graphe.z is not None else None,
         avertissements=(),
         courbes=courbes,
-        reperes=tuple(RepereIndicateur(r.nom, r.x, r.y) for r in graphe.reperes),
+        reperes=tuple(
+            RepereIndicateur(r.nom, r.x, r.y, r.couleur) for r in graphe.reperes
+        ),
     )
 
 

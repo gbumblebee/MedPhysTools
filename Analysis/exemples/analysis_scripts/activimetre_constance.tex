@@ -33,6 +33,14 @@ Script \mptval{script.nom}, version \mptval{script.version}.
 
 \mptfigure[largeur=0.8\linewidth]{constance}
 
+\section{Carte de contrôle}
+Limites à $2\sigma$ (alerte) et $3\sigma$ (action), sur \mptval[valeur]{carte_n_reference}
+mesures de référence : \mptval[valeur]{carte_alertes} alerte(s),
+\mptval[valeur]{carte_actions} action(s), \mptval[valeur]{carte_hors_tolerance} point(s) hors
+tolérance.
+
+\mptfigure[largeur=0.8\linewidth]{carte}
+
 % Ce graphe n'existe que si des analyses de linéarité sont déjà enregistrées :
 % \ifcsname g__mpt_fig_<clé>_tl\endcsname teste qu'une figure est dans valeurs.tex.
 \ifcsname g__mpt_fig_linearite_tl\endcsname

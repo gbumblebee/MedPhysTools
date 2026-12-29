@@ -7,6 +7,8 @@ sans écran) ; étape 12 : guide écrit (`docs/guide-scripts.md`), premier CQ r�
 (`tests/test_environnements.py`) ; environnement `hazen` d'exemple dans le dossier des scripts,
 vérifié sur une mesure de SNR par soustraction.**
 
+**2026-12-29 : étape 15 (carte de contrôle) codée et testée (`tests/test_suivi.py`).**
+
 **2026-12-29 : chargement des scripts accéléré (chemins des modules résolus une seule fois, dossiers
 déjà nettoyés oubliés) et module perso modifié toujours relu, même dans la même seconde.**
 
@@ -151,3 +153,9 @@ Référence : [cahier des charges de MedPhysAnalysis](cahier-des-charges.md).
 **Contenu :** cahier des charges, section 5.1. Module `proposition.py` (sans Qt) : descriptions des scripts relues seulement quand leur fichier change, proposition des scripts exécutables tels quels sur les pages choisies, exécution groupée avec ses paramètres par défaut. Interface : liste à cocher sous les pages, *Tout cocher*, *Tout décocher*, *Exécuter les scripts cochés*, statut de chaque script, double-clic pour ouvrir ses résultats.
 
 **Validée quand :** une page propose exactement les scripts dont elle a les entrées ; un script cassé n'empêche pas les autres d'être proposés ; une erreur dans l'exécution groupée n'arrête pas les scripts suivants ; un script ouvert après l'exécution groupée relit son résultat du cache.
+
+### 15. Carte de contrôle (ajoutée le 2026-12-29)
+
+**Contenu :** cahier des charges, section 6. `carte_de_controle()` dans `suivi.py` (sans Qt) : centre et σ des n premières mesures à partir d'une date de référence, limites à 2σ (orange) et 3σ (rouge), tolérance réglementaire distincte, exclusions, avertissements. Couleur facultative des repères (`Repere.couleur`), dans l'interface et dans le rapport. L'exemple `activimetre_constance` s'en sert.
+
+**Validée quand :** le centre, σ et les statuts sont ceux d'un calcul fait à la main ; un point exclu ne compte plus dans la référence ; une référence insuffisante est signalée ; les couleurs se retrouvent après enregistrement et dans le rapport.

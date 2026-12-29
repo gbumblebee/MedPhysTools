@@ -55,7 +55,9 @@ def test_constance_relit_les_analyses_enregistrees(demo):
     assert ex.erreur is None, ex.erreur
     assert ex.resultats.grandeurs["controles"].valeur == 3
     assert ex.resultats.grandeurs["analyses_relues"].valeur == 3
-    assert set(ex.resultats.graphes) == {"constance", "linearite"}
+    assert set(ex.resultats.graphes) == {"constance", "carte", "linearite"}
+    assert ex.resultats.grandeurs["carte_n_reference"].valeur == 3
+    assert any("provisoires" in a for a in ex.resultats.avertissements)
     # L'analyse de constance est rangée dans la page la plus récente.
     archivee = enregistrer_analyse(archive, ex, "G.", ex.resultats.controles)
     assert archivee.id_page == pages[-1]

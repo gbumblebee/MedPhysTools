@@ -364,11 +364,15 @@ class Courbe:
 
 @dataclass(frozen=True)
 class Repere:
-    """Un repère sur un graphe 2D : un point si `x` est donné, sinon une ligne horizontale."""
+    """Un repère sur un graphe 2D : un point si `x` est donné, sinon une ligne horizontale.
+
+    `couleur` : une couleur matplotlib (`"#e08e00"`, `"red"`) ; vide, celle du thème.
+    """
 
     nom: str
     y: float
     x: float | None = None
+    couleur: str = ""
 
 
 @dataclass(frozen=True)

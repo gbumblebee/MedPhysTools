@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pandas as pd
+from matplotlib.colors import is_color_like
 from medphystools.lecture import MesureLue
 
 from medphysanalysis.script import (
@@ -143,7 +144,7 @@ def normaliser_graphe(graphe: Graphe) -> Graphe:
             for c in graphe.courbes
         ),
         reperes=tuple(
-            Repere(r.nom, float(r.y), None if r.x is None else float(r.x))
+            Repere(r.nom, float(r.y), None if r.x is None else float(r.x), r.couleur)
             for r in graphe.reperes
         ),
         echelle_x=graphe.echelle_x,
@@ -164,6 +165,11 @@ def _verifier_graphe(cle: str, graphe: Graphe) -> None:
         if len(serie.valeurs) != longueur:
             raise ResultatsInvalides(
                 f"Graphe « {cle} » : « {serie.nom} » n'a pas autant de valeurs que x."
+            )
+    for repere in graphe.reperes:
+        if repere.couleur and not is_color_like(repere.couleur):
+            raise ResultatsInvalides(
+                f"Graphe « {cle} » : couleur « {repere.couleur} » inconnue."
             )
     if graphe.z is None and graphe.surface:
         raise ResultatsInvalides(f"Graphe « {cle} » : une surface demande z.")
@@ -307,7 +313,7 @@ def _graphe_depuis_json(donnees: Mapping) -> Graphe:
             for c in donnees.get("courbes", [])
         ),
         reperes=tuple(
-            Repere(r["nom"], float(r["y"]), r.get("x"))
+            Repere(r["nom"], float(r["y"]), r.get("x"), r.get("couleur", ""))
             for r in donnees.get("reperes", [])
         ),
         echelle_x=donnees.get("echelle_x", "lineaire"),

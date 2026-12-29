@@ -8,6 +8,8 @@ Ce script d'exemple montre : une entrée lue dans chaque page choisie (`ParPage`
 résultats d'analyses déjà enregistrées (`Precedents`), un graphe temporel avec tolérances,
 et l'exclusion d'un contrôle entier (un clic sur son point, avec un motif) : il reste sur
 le graphe, marqué « exclu », mais ne compte plus dans la référence ni dans la dérive.
+La carte de contrôle compare chaque activité au centre et à l'écart-type σ des premières
+mesures, à partir d'une date de référence : alerte à 2σ, action à 3σ.
 Choisir plusieurs pages « linéarité » avant de l'exécuter.
 """
 
@@ -30,9 +32,10 @@ from medphysanalysis.script import (
     ResultatsPrecedents,
     Serie,
 )
+from medphysanalysis.suivi import carte_de_controle
 
 TITRE = "Activimètre — suivi de constance"
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 AUTEUR = "G. Démo"
 # Rangement dans la liste des scripts (dossiers séparés par /).
 CATEGORIE = "Médecine nucléaire/Activimètre"
@@ -57,6 +60,16 @@ def analyser(
     tolerance_pct: Annotated[
         float, Parametre("Tolérance de constance", min=0.5, max=20, pas=0.5, unite="%")
     ] = 5.0,
+    debut_reference: Annotated[
+        str,
+        Parametre(
+            "Début de la référence σ",
+            aide="Date (14/11/2026) ; vide : le premier contrôle.",
+        ),
+    ] = "",
+    nombre_reference: Annotated[
+        int, Parametre("Mesures de référence pour σ", min=3, max=50)
+    ] = 10,
     exclus: Annotated[
         Exclusion, Parametre("Contrôles exclus du suivi", sur="activites")
     ] = Exclusion(),
@@ -111,7 +124,21 @@ def analyser(
             exclusion="exclus",
         )
     }
-    avertissements = []
+    carte = carte_de_controle(
+        dates,
+        valeurs,
+        incertitudes,
+        nom="activité",
+        unite="MBq",
+        reference=debut_reference,
+        nombre_reference=nombre_reference,
+        tolerance=ref * tolerance_pct / 100,
+        cible=ref,
+        exclus=exclus,
+        exclusion="exclus",
+    )
+    graphes["carte"] = carte.graphe
+    avertissements = list(carte.avertissements)
     serie_linearite = linearite.serie("ecart_max")
     if len(serie_linearite):
         debut = serie_linearite["date"].iloc[0]
@@ -150,8 +177,9 @@ def analyser(
             "analyses_relues": Grandeur(
                 len(linearite), 0.0, "1", "Analyses de linéarité relues"
             ),
+            **carte.grandeurs("carte"),
         },
-        tableaux={"suivi": suivi},
+        tableaux={"suivi": suivi, "carte_points": carte.tableau},
         graphes=graphes,
         controles=["Les pages choisies sont bien des contrôles de la même source"],
         avertissements=avertissements,

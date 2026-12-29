@@ -174,7 +174,12 @@ def dessiner_graphe(graphe: Graphe, k: float = 2.0) -> Figure:
                 axes.fill_between(cx, cy - bande, cy + bande, color=couleur, alpha=0.15)
         for repere in graphe.reperes:
             if repere.x is None:
-                axes.axhline(repere.y, color="#777777", linewidth=1, linestyle="--")
+                axes.axhline(
+                    repere.y,
+                    color=repere.couleur or "#777777",
+                    linewidth=1,
+                    linestyle="--",
+                )
                 axes.annotate(
                     repere.nom,
                     xy=(1.0, repere.y),
@@ -191,7 +196,7 @@ def dessiner_graphe(graphe: Graphe, k: float = 2.0) -> Figure:
                     marker="o",
                     markersize=10,
                     markerfacecolor="none",
-                    markeredgecolor="#333333",
+                    markeredgecolor=repere.couleur or "#333333",
                 )
                 axes.annotate(
                     repere.nom,

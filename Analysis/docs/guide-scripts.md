@@ -200,7 +200,8 @@ Le `Graphe` peut contenir :
 
 - des séries `x`, `y` (et `z` pour la 3D), données comme `Serie(nom, valeurs, unite, u)` ;
 - des courbes ajustées : `courbes=[Courbe(nom, x, y, u)]` ;
-- des repères de tolérance : `reperes=[Repere(nom, y)]` ;
+- des repères de tolérance : `reperes=[Repere(nom, y)]`, avec une
+  couleur facultative (`couleur="#c0392b"`) ;
 - des échelles : `echelle_x="log"` ;
 - une surface 3D : `surface=True`.
 
@@ -247,6 +248,37 @@ for analyse in linearite:           # AnalyseRelue : page, version, grandeurs, t
 
 Seule la dernière analyse enregistrée de chaque page compte. L'option `depuis=` limite la
 recherche aux pages mesurées après une date.
+
+### Suivre une grandeur : `carte_de_controle(...)`
+
+```python
+from medphysanalysis.suivi import carte_de_controle
+
+df = linearite.serie("ecart_max")
+carte = carte_de_controle(
+    df["date"], df["valeur"], df["u"],
+    nom="écart de linéarité", unite="%",
+    reference="14/11/2026",   # début de la référence ; vide : la première mesure
+    nombre_reference=10,      # mesures qui donnent le centre et σ, celle de départ comprise
+    tolerance=5, cible=0,     # tolérance réglementaire : 0 ± 5 %, sans rapport avec σ
+)
+return Resultats(
+    graphes={"carte": carte.graphe},
+    tableaux={"carte_points": carte.tableau},     # écart en σ et statut de chaque point
+    grandeurs=carte.grandeurs("carte"),           # carte_centre, carte_sigma, carte_alertes…
+    avertissements=carte.avertissements,
+)
+```
+
+Au-delà de 2σ, le point est une alerte (cercle orange) ; au-delà de 3σ, une action (cercle
+rouge). Un point seulement hors tolérance est cerclé de violet. `carte.dernier_statut` donne
+l'état de la dernière mesure. Après un étalonnage ou une réparation, avancer `reference`.
+Pour exclure un point d'un clic, passer `exclus=exclus, exclusion="exclus"`, comme pour un
+`Graphe` : il ne compte plus dans la référence.
+
+σ calculé sur peu de mesures est lui-même incertain : à 24 % près environ sur 10 mesures, à
+50 % près sur 3. Les limites sont donc dites provisoires tant que la référence n'est pas
+complète. Exemple : `activimetre_constance.py`.
 
 ## 6. Le rapport LaTeX
 

@@ -235,7 +235,10 @@ class ToileGraphe(QWidget):
         for repere in donnees.reperes:
             if repere.x is None:
                 axes.axhline(
-                    repere.y, color=theme.TEXTE_DISCRET, linewidth=1, linestyle="--"
+                    repere.y,
+                    color=repere.couleur or theme.TEXTE_DISCRET,
+                    linewidth=1,
+                    linestyle="--",
                 )
                 axes.annotate(
                     repere.nom,
@@ -254,7 +257,7 @@ class ToileGraphe(QWidget):
                     marker="o",
                     markersize=11,
                     markerfacecolor="none",
-                    markeredgecolor=theme.TEXTE,
+                    markeredgecolor=repere.couleur or theme.TEXTE,
                     linestyle="none",
                 )
                 axes.annotate(
