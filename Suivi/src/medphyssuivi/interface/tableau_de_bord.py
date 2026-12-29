@@ -10,11 +10,14 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import datetime, time, timedelta
+from pathlib import Path
 
 from medphystools import Archive
+from medphystools.disque import chemin_affichable
 from medphystools.interface import theme
 from medphystools.interface.messages import message_erreur
-from PySide6.QtCore import QDate, QObject, QPoint, Qt, Signal
+from PySide6.QtCore import QDate, QObject, QPoint, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -49,7 +52,8 @@ from medphyssuivi.interface.dialogues_reglages import (
 )
 from medphyssuivi.registre import Machine, Registre, examiner_cahier
 from medphyssuivi.reglages import Reglages, designer, tracer
-from medphyssuivi.series import SeriesMachine, lire_series
+from medphyssuivi.retour import NotebookLance, commande_notebook, rapports_du_point
+from medphyssuivi.series import Point, SeriesMachine, lire_series
 
 # Libellé, et nombre de jours jusqu'à aujourd'hui ; None pour tout, 0 pour un choix de dates.
 PERIODES = (
@@ -60,6 +64,8 @@ PERIODES = (
     ("Du… au…", 0),
 )
 _AVERTISSEMENTS_MONTRES = 4
+# Le temps de constater que MedPhysNotebook s'est bien lancé.
+DELAI_LANCEMENT_MS = 5000
 
 
 @dataclass(frozen=True)
@@ -466,6 +472,8 @@ class TableauDeBord(QWidget):
         entete = menu.addAction(f"{point.date:%d/%m/%Y} : {point.valeur:.5g}")
         entete.setEnabled(False)
         menu.addSeparator()
+        self._ajouter_retour(menu, point)
+        menu.addSeparator()
         debut = menu.addAction("Commencer la référence ici…")
         debut.setEnabled(not exclu and not self._occupe)
         debut.triggered.connect(lambda: self.demander_reglages(nom, position))
@@ -475,6 +483,60 @@ class TableauDeBord(QWidget):
         exclusion.setEnabled(not self._occupe)
         exclusion.triggered.connect(lambda: self.demander_exclusion(nom, position))
         return menu
+
+    # --- Retour au contrôle ---------------------------------------------------------------------
+
+    def _ajouter_retour(self, menu: QMenu, point: Point) -> None:
+        """Le rapport du contrôle, et sa page dans le cahier."""
+        rapports = rapports_du_point(self.lecture.archive, point)
+        if len(rapports.fichiers) > 1:
+            choix = menu.addMenu("Ouvrir le rapport de CQ")
+            for fichier in rapports.fichiers:
+                choix.addAction(fichier.name).triggered.connect(
+                    lambda _coche=False, f=fichier: self.ouvrir_rapport(f)
+                )
+        else:
+            raison = f" ({rapports.raison})" if rapports.raison else ""
+            action = menu.addAction(f"Ouvrir le rapport de CQ{raison}")
+            action.setEnabled(bool(rapports.fichiers))
+            if rapports.fichiers:
+                action.triggered.connect(
+                    lambda: self.ouvrir_rapport(rapports.fichiers[0])
+                )
+        cahier = menu.addAction("Ouvrir le cahier de labo")
+        cahier.triggered.connect(lambda: self.ouvrir_cahier(point.page))
+
+    def _ouvrir_fichier(self, fichier: Path) -> bool:
+        return QDesktopServices.openUrl(
+            QUrl.fromLocalFile(chemin_affichable(fichier.absolute()))
+        )
+
+    def ouvrir_rapport(self, fichier: Path) -> None:
+        """Ouvre un PDF avec le logiciel du système."""
+        if not self._ouvrir_fichier(fichier):
+            self.afficher_erreur(
+                f"Aucun logiciel n'a pu ouvrir « {chemin_affichable(fichier)} »."
+            )
+
+    def ouvrir_cahier(self, id_page: str) -> None:
+        """Lance MedPhysNotebook à la page d'un contrôle."""
+        try:
+            lance = NotebookLance(commande_notebook(self.lecture.archive, id_page))
+        except OSError as erreur:
+            self.afficher_erreur(
+                f"MedPhysNotebook ne se lance pas. {message_erreur(erreur)}"
+            )
+            return
+        self.etat.setText("MedPhysNotebook se lance…")
+        QTimer.singleShot(DELAI_LANCEMENT_MS, self, lambda: self._verifier(lance))
+
+    def _verifier(self, lance: NotebookLance) -> None:
+        """Un Notebook arrêté dès son lancement ne laisserait rien à l'écran."""
+        if self.lecture.series is not None and not self._occupe:
+            self.etat.setText(LIBELLES[self.etat_machine().niveau])
+        erreur = lance.erreur()
+        if erreur:
+            self.afficher_erreur(erreur)
 
     def _ouvrir_menu(self, nom: str, position: int, ou: QPoint) -> None:
         menu = self.menu_du_point(nom, position)

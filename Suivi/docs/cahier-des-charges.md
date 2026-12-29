@@ -150,6 +150,8 @@ Un point historique n'a pas de rapport ; *Ouvrir le cahier de labo* mène à la 
 
 La commande devient `medphysnotebook <archive> --page <id>`. Une page inconnue ouvre l'archive et l'explique.
 
+MedPhysSuivi lance le Notebook installé avec lui, dans un programme à part : il reste ouvert si MedPhysSuivi se ferme. S'il s'arrête sur une erreur dans les premières secondes, le message s'affiche.
+
 ## 8. Bilan de suivi
 
 1. Depuis le tableau de bord, *Préparer un bilan* : période, et grandeurs parmi celles affichées.

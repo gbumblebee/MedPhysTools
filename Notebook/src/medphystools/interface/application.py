@@ -1,5 +1,6 @@
-"""Point d'entrée de l'application : commande `medphysnotebook`."""
+"""Point d'entrée de l'application : commande `medphysnotebook [archive] [--page id]`."""
 
+import argparse
 import ctypes
 import sys
 from pathlib import Path
@@ -28,6 +29,16 @@ def donner_son_identite(application: QApplication) -> None:
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("medphysnotebook")
 
 
+def lire_arguments(arguments: list[str]) -> argparse.Namespace:
+    """L'archive à ouvrir et la page à montrer, toutes deux facultatives."""
+    lecteur = argparse.ArgumentParser(prog="medphysnotebook")
+    lecteur.add_argument(
+        "archive", nargs="?", help="dossier de l'archive ; sinon, la dernière ouverte"
+    )
+    lecteur.add_argument("--page", help="identifiant de la page à montrer")
+    return lecteur.parse_args(arguments)
+
+
 def main() -> int:
     """Lance l'application, sur l'archive passée en argument ou sur la dernière ouverte."""
     nommer_logiciel("MedPhysNotebook")
@@ -37,13 +48,15 @@ def main() -> int:
     assurer_ramasse_miettes_principal()
 
     fenetre = FenetrePrincipale()
-    arguments = application.arguments()[1:]
-    if arguments:
+    arguments = lire_arguments(application.arguments()[1:])
+    if arguments.archive:
         # PowerShell ne remplace pas `~` par le dossier personnel : on le fait ici.
-        fenetre.ouvrir_archive(str(Path(arguments[0]).expanduser()))
+        ouverte = fenetre.ouvrir_archive(str(Path(arguments.archive).expanduser()))
     else:
-        fenetre.ouvrir_derniere_archive()
+        ouverte = fenetre.ouvrir_derniere_archive()
     fenetre.showMaximized()
+    if ouverte and arguments.page:
+        fenetre.montrer_page(arguments.page)
     return application.exec()
 
 

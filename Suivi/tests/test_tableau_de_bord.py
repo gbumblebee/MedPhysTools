@@ -1,5 +1,6 @@
 """Vérifie le tableau de bord : cartes, filtres, survol, et décisions à la souris."""
 
+import sys
 from dataclasses import replace
 from datetime import datetime
 
@@ -13,7 +14,7 @@ from medphyssuivi.dessin import decrire_point
 from medphyssuivi.enregistrement import enregistrer_reglages
 from medphyssuivi.etat import Niveau
 from medphyssuivi.extraits import CacheExtraits
-from medphyssuivi.interface import preferences
+from medphyssuivi.interface import preferences, tableau_de_bord
 from medphyssuivi.interface.dialogues_reglages import (
     DialogueDecision,
     DialogueGrandeurs,
@@ -377,3 +378,51 @@ def test_de_la_liste_au_tableau_et_retour(registre, cahier, qtbot):
     assert not fenetre.sur_tableau()
     # La liste a suivi, sans relire toutes les machines.
     assert fenetre.liste.lignes()[MACHINE.nom].text(1) == "Action (> 3σ)"
+
+
+# --- Retour au contrôle --------------------------------------------------------------------------
+
+
+def actions(menu):
+    return {a.text(): a for a in menu.actions() if a.text()}
+
+
+def test_les_actions_de_retour(tableau, cahier, tmp_path, qtbot):
+    carte = tableau.cartes[NOM]
+    grisee = actions(tableau.menu_du_point(NOM, 0))
+    (rapport,) = [a for texte, a in grisee.items() if "rapport" in texte]
+    assert not rapport.isEnabled()
+    assert "aucun PDF" in rapport.text()
+
+    ouverts = []
+    tableau._ouvrir_fichier = lambda fichier: ouverts.append(fichier.name) or True
+    tableau.ouvrir_cahier = ouverts.append
+    dossier = carte.serie.points[0].dossier / "rapport"
+    dossier.mkdir()
+    (dossier / "un.pdf").write_bytes(b"%PDF")
+    menu = actions(tableau.menu_du_point(NOM, 0))
+    menu["Ouvrir le rapport de CQ"].trigger()
+    menu["Ouvrir le cahier de labo"].trigger()
+    assert ouverts == ["un.pdf", carte.serie.points[0].page]
+
+    (dossier / "deux.pdf").write_bytes(b"%PDF")
+    menu_du_point = tableau.menu_du_point(NOM, 0)
+    choix = actions(menu_du_point)["Ouvrir le rapport de CQ"].menu()
+    actions(choix)["deux.pdf"].trigger()
+    assert ouverts[-1] == "deux.pdf"
+
+    tableau._ouvrir_fichier = lambda _fichier: False
+    tableau.ouvrir_rapport(dossier / "un.pdf")
+    assert "un.pdf" in tableau.erreurs[0]
+
+
+def test_un_notebook_qui_ne_demarre_pas_est_signale(tableau, monkeypatch, qtbot):
+    monkeypatch.setattr(tableau_de_bord, "DELAI_LANCEMENT_MS", 1500)
+    monkeypatch.setattr(
+        tableau_de_bord,
+        "commande_notebook",
+        lambda *_: [sys.executable, "-c", "raise SystemExit('panne')"],
+    )
+    tableau.ouvrir_cahier("page")
+    qtbot.waitUntil(lambda: bool(tableau.erreurs), timeout=20000)
+    assert "panne" in tableau.erreurs[0]

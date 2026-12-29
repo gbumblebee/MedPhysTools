@@ -509,6 +509,18 @@ class FenetrePrincipale(QMainWindow):
         self.espace_archive.afficher_page(id_page)
         self.espaces.setCurrentWidget(self.espace_archive)
 
+    def montrer_page(self, id_page: str) -> bool:
+        """Montre une page demandée au lancement ; une page inconnue est expliquée."""
+        if self.archive is None:
+            return False
+        if id_page not in self.archive.identifiants():
+            self.afficher_erreur(
+                f"La page « {id_page} » n'existe pas, ou plus, dans cette archive."
+            )
+            return False
+        self._voir_fiche(id_page)
+        return True
+
     def _installer(self, archive: Archive) -> None:
         self.archive = archive
         self.setWindowTitle(f"{archive.configuration.nom} — MedPhysNotebook")

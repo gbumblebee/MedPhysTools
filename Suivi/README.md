@@ -7,6 +7,8 @@ tableau de bord existent, pas encore le bilan imprimé.
 - **Installer :** depuis ce dossier, `uv sync`.
 - **Découvrir :** `uv run python exemples/creer_demo.py` crée un registre de trois machines
   fictives dans `~/Demo_MedPhysSuivi`.
+- **Revenir à un contrôle :** cliquer sur un point ouvre son rapport PDF, ou MedPhysNotebook à sa
+  page. Rien à installer de plus : le Notebook vient avec `uv sync`.
 - **Lancer :** `uv run medphyssuivi`, puis Fichier > Ouvrir un registre ; ou donner son chemin :
   `uv run medphyssuivi ~/Demo_MedPhysSuivi/machines.toml`.
 

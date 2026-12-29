@@ -5,7 +5,7 @@ import os
 import shutil
 import subprocess
 import sys
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -13,7 +13,7 @@ from PySide6.QtCore import QStandardPaths, Qt
 
 from medphystools import Archive
 from medphystools.archive import VERSION_FORMAT
-from medphystools.interface.application import main
+from medphystools.interface.application import lire_arguments, main
 from medphystools.interface.fenetre import (
     DescriptionArchive,
     DialogueNouvelleArchive,
@@ -25,6 +25,7 @@ from medphystools.interface.preferences import (
     memoriser_derniere_archive,
 )
 from medphystools.interface.theme import appliquer_theme
+from medphystools.page import Page
 
 
 @pytest.fixture
@@ -386,3 +387,51 @@ def test_le_lancement_sans_argument_rouvre_la_derniere_archive(tmp_path):
 def test_l_application_n_est_pas_necessaire_au_coeur():
     code = "import sys, medphystools; sys.exit('PySide6' in sys.modules)"
     assert subprocess.run([sys.executable, "-c", code]).returncode == 0
+
+
+# --- Page demandée au lancement ------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("arguments", "archive", "page"),
+    [
+        ([], None, None),
+        (["A"], "A", None),
+        (["A", "--page", "p1"], "A", "p1"),
+        (["--page", "p1", "A"], "A", "p1"),
+    ],
+)
+def test_les_arguments_de_la_commande(arguments, archive, page):
+    lus = lire_arguments(arguments)
+    assert (lus.archive, lus.page) == (archive, page)
+
+
+def test_une_page_demandee_au_lancement_se_montre(fenetre, tmp_path, qtbot):
+    archive = Archive.creer(tmp_path / "A", "s", "r", date(2026, 1, 1))
+    quand = datetime(2026, 1, 10, 9, tzinfo=timezone.utc)
+    ids = []
+    for titre in ("Premier", "Second"):
+        id_page = archive.nouvel_identifiant(quand, titre)
+        archive.creer_page(
+            Page(
+                id=id_page,
+                titre=titre,
+                date_mesure=quand,
+                date_saisie=quand,
+                auteur="G.",
+            )
+        )
+        ids.append(id_page)
+    assert not fenetre.montrer_page(ids[0])  # aucune archive ouverte
+    fenetre.ouvrir_archive(archive.racine)
+
+    assert fenetre.montrer_page(ids[0])
+    # La recherche lancée à l'ouverture se termine ensuite : la page reste affichée.
+    qtbot.waitUntil(fenetre.espace_archive.au_repos, timeout=30000)
+    assert fenetre.espace_archive.fiche.page.id == ids[0]
+    assert fenetre.espaces.currentWidget() is fenetre.espace_archive
+
+    assert not fenetre.montrer_page("absente")
+    assert "absente" in fenetre.erreurs[0]
+    assert fenetre.espace_archive.fiche.page.id == ids[0]
+    fenetre.espace_archive.arreter()
