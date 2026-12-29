@@ -241,7 +241,7 @@ autre script, sans le relancer :
 ```python
 linearite: Annotated[ResultatsPrecedents, Precedents("activimetre_linearite")]
 ...
-df = linearite.serie("ecart_max")   # colonnes : date, page, valeur, u, unite, origine
+df = linearite.serie("ecart_max")   # colonnes : date, page, valeur, u, unite, origine, version
 for analyse in linearite:           # AnalyseRelue : page, version, grandeurs, tableaux
     ...
 ```

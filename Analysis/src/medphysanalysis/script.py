@@ -260,6 +260,7 @@ class MesureAncienne:
     valeur: float
     u: float
     unite: str
+    commentaire: str = ""
 
 
 class ResultatsPrecedents:
@@ -285,10 +286,11 @@ class ResultatsPrecedents:
         return len(self.analyses)
 
     def serie(self, grandeur: str) -> pd.DataFrame:
-        """Une grandeur au fil des mesures : date, page, valeur, u, unité, origine.
+        """Une grandeur au fil des mesures : date, page, valeur, u, unité, origine, version.
 
-        `origine` vaut « analyse » ou « historique ». Une mesure historique est convertie
-        dans l'unité des analyses ; une unité incompatible lève une erreur.
+        `origine` vaut « analyse » ou « historique » ; `version` est celle du script, vide
+        pour une mesure historique. Tout est converti dans l'unité de l'analyse la plus
+        récente : un script a pu en changer. Une unité incompatible lève une erreur.
         """
         lignes = [
             {
@@ -298,27 +300,36 @@ class ResultatsPrecedents:
                 "u": a.grandeurs[grandeur].u,
                 "unite": a.grandeurs[grandeur].unite,
                 "origine": "analyse",
+                "version": a.version,
             }
             for a in self.analyses
             if grandeur in a.grandeurs
         ]
-        anciennes = [m for m in self.historiques if m.grandeur == grandeur]
-        if anciennes:
-            unite = lignes[-1]["unite"] if lignes else anciennes[0].unite
-            lignes += [
-                {
-                    "date": m.date,
-                    "page": m.page,
-                    "valeur": convertir(m.valeur, m.unite, unite),
-                    "u": convertir_ecart(m.u, m.unite, unite),
-                    "unite": unite,
-                    "origine": "historique",
-                }
-                for m in anciennes
-            ]
+        analyses = len(lignes)
+        lignes += [
+            {
+                "date": m.date,
+                "page": m.page,
+                "valeur": m.valeur,
+                "u": m.u,
+                "unite": m.unite,
+                "origine": "historique",
+                "version": "",
+            }
+            for m in self.historiques
+            if m.grandeur == grandeur
+        ]
+        if lignes:
+            unite = lignes[analyses - 1 if analyses else 0]["unite"]
+            for ligne in lignes:
+                if ligne["unite"] != unite:
+                    ligne["valeur"] = convertir(ligne["valeur"], ligne["unite"], unite)
+                    ligne["u"] = convertir_ecart(ligne["u"], ligne["unite"], unite)
+                    ligne["unite"] = unite
             lignes.sort(key=lambda ligne: ligne["date"])
         return pd.DataFrame(
-            lignes, columns=["date", "page", "valeur", "u", "unite", "origine"]
+            lignes,
+            columns=["date", "page", "valeur", "u", "unite", "origine", "version"],
         )
 
 

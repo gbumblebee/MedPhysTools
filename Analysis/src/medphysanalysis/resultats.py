@@ -402,6 +402,25 @@ def ecrire_resultats(resultats: ResultatsNormalises, dossier: Path) -> None:
         np.savez_compressed(dossier / "resultats.npz", **tableaux_npz)
 
 
+def _grandeurs_depuis_json(description: dict[str, Any]) -> dict[str, Grandeur]:
+    return {
+        c: Grandeur(
+            float("nan") if g["valeur"] is None else g["valeur"],
+            float("nan") if g["u"] is None else g["u"],
+            g["unite"],
+            g.get("libelle", ""),
+        )
+        for c, g in description["grandeurs"].items()
+    }
+
+
+def lire_grandeurs(dossier: Path) -> dict[str, Grandeur]:
+    """Relit les seules grandeurs d'une analyse, sans ses images ni ses tableaux."""
+    return _grandeurs_depuis_json(
+        json.loads((dossier / "resultats.json").read_text(encoding="utf-8"))
+    )
+
+
 def lire_resultats(dossier: Path) -> ResultatsNormalises:
     """Relit des résultats écrits par `ecrire_resultats`. Les séries DICOM ne sont pas lues."""
     description = json.loads((dossier / "resultats.json").read_text(encoding="utf-8"))
@@ -410,15 +429,7 @@ def lire_resultats(dossier: Path) -> ResultatsNormalises:
         with np.load(dossier / "resultats.npz") as contenu:
             tableaux_npz = {cle: contenu[cle] for cle in contenu.files}
     resultats = ResultatsNormalises(
-        grandeurs={
-            c: Grandeur(
-                float("nan") if g["valeur"] is None else g["valeur"],
-                float("nan") if g["u"] is None else g["u"],
-                g["unite"],
-                g.get("libelle", ""),
-            )
-            for c, g in description["grandeurs"].items()
-        },
+        grandeurs=_grandeurs_depuis_json(description),
         controles=list(description.get("controles", [])),
         avertissements=list(description.get("avertissements", [])),
         textes=dict(description.get("textes", {})),

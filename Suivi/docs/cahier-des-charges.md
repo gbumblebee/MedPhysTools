@@ -78,6 +78,8 @@ Une série est désignée par `script.grandeur`, par exemple `activimetre_linear
 - **Découverte.** Toute grandeur numérique d'une analyse enregistrée dans le cahier est proposée, sans configuration, ainsi que les données historiques. On choisit celles à afficher ; ce choix fait partie des réglages (section 6). Une grandeur nouvelle est signalée, non affichée.
 - **Points.** Un par page : la dernière analyse enregistrée du script. Sa date est la **date de mesure** de la page, jamais la date d'analyse. Les données historiques s'y ajoutent.
 - **Brouillons.** Un point tiré d'une page en brouillon est tracé comme les autres ; l'info-bulle et le bilan le disent.
+- **Données historiques sans nom de script** (`ecart_max`) : elles rejoignent tous les scripts qui ont ce résultat. Si aucun ne l'a, elles forment une série à leur seul nom.
+- **Ce qui ne se lit pas** (page, analyse, données historiques) est listé, sans cacher le reste. Un résultat modifié hors du logiciel est gardé et signalé.
 - **Version du script.** L'info-bulle la donne. Un trait vertical marque un changement de version : un saut peut venir du calcul et non de la machine.
 - **Unité.** Celle de l'analyse la plus récente ; les autres sont converties. Une unité incompatible retire la série, avec l'explication.
 

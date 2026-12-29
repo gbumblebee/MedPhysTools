@@ -1,6 +1,6 @@
 """Les mesures antérieures au cahier rejoignent les analyses enregistrées dans un suivi."""
 
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -13,7 +13,12 @@ from medphysanalysis.archivage import (
     enregistrer_analyse,
     mesures_historiques,
 )
-from medphysanalysis.script import ResultatsPrecedents
+from medphysanalysis.script import (
+    AnalyseRelue,
+    Grandeur,
+    InfoPage,
+    ResultatsPrecedents,
+)
 
 CSV = Path(__file__).parents[1] / "exemples" / "historique_activimetre.csv"
 ENTETE = "date;grandeur;valeur;u;unite;commentaire\n"
@@ -96,3 +101,26 @@ def test_l_unite_historique_est_convertie_dans_celle_des_analyses(demo, tmp_path
         ResultatsPrecedents(
             analyses, mesures_historiques(archive, "activimetre_linearite")
         ).serie("ecart_max")
+
+
+def test_un_script_qui_change_d_unite_garde_une_serie_coherente():
+    debut = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    analyses = [
+        AnalyseRelue(
+            InfoPage(f"p{rang}", "", debut + timedelta(days=rang)),
+            "s",
+            version,
+            debut,
+            {"a": grandeur},
+            {},
+            Path(),
+        )
+        for rang, (version, grandeur) in enumerate(
+            [("1", Grandeur(2.0, 0.1, "GBq")), ("2", Grandeur(1990.0, 50.0, "MBq"))]
+        )
+    ]
+    serie = ResultatsPrecedents(analyses).serie("a")
+    assert serie["valeur"].tolist() == pytest.approx([2000.0, 1990.0])
+    assert serie["u"].tolist() == pytest.approx([100.0, 50.0])
+    assert set(serie["unite"]) == {"MBq"}
+    assert serie["version"].tolist() == ["1", "2"]

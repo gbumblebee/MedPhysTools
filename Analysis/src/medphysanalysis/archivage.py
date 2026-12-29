@@ -31,6 +31,7 @@ from medphystools.donnees_historiques import (
     tableaux_historiques,
 )
 from medphystools.lecture import PageLue
+from medphystools.page import Page
 
 from medphysanalysis.environnements import copier_environnements
 from medphysanalysis.resultats import lire_resultats
@@ -72,7 +73,16 @@ class AnalyseArchivee:
 
 def lister_analyses(archive: Archive, id_page: str) -> list[AnalyseArchivee]:
     """Les analyses enregistrées dans une page, de la plus ancienne à la plus récente."""
-    page = archive.lire_page(id_page)
+    return analyses_de_la_page(archive, archive.lire_page(id_page))
+
+
+def analyses_de_la_page(
+    archive: Archive, page: Page, problemes: list[str] | None = None
+) -> list[AnalyseArchivee]:
+    """Comme `lister_analyses`, pour une page déjà lue.
+
+    Une analyse illisible est sautée ; `problemes`, s'il est donné, reçoit l'explication.
+    """
     trouvees = []
     for piece in page.pieces_jointes:
         parties = PurePosixPath(piece.chemin).parts
@@ -81,16 +91,20 @@ def lister_analyses(archive: Archive, id_page: str) -> list[AnalyseArchivee]:
             and parties[1] == DOSSIER_ANALYSES
             and parties[3] == "analyse.json"
         ):
-            chemin = archive.emplacement_piece_jointe(id_page, piece.chemin)
+            chemin = archive.emplacement_piece_jointe(page.id, piece.chemin)
+            destination = f"{DOSSIER_ANALYSES}/{parties[2]}"
             try:
-                analyse = json.loads(chemin.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
+                contenu = json.loads(chemin.read_text(encoding="utf-8"))
+                analyse = AnalyseArchivee(page.id, chemin.parent, destination, contenu)
+                # Lus dès maintenant : sans eux, l'analyse ne peut être ni triée ni classée.
+                _ = analyse.script, analyse.date
+            except (OSError, ValueError, KeyError, TypeError):
+                if problemes is not None:
+                    problemes.append(
+                        f"Page « {page.id} » : l'analyse « {parties[2]} » est illisible."
+                    )
                 continue
-            trouvees.append(
-                AnalyseArchivee(
-                    id_page, chemin.parent, f"{DOSSIER_ANALYSES}/{parties[2]}", analyse
-                )
-            )
+            trouvees.append(analyse)
     return sorted(trouvees, key=lambda a: a.date)
 
 
@@ -132,6 +146,44 @@ def analyses_enregistrees(
     return relues
 
 
+def mesures_de_la_page(
+    archive: Archive, page: Page
+) -> list[tuple[str, MesureAncienne]]:
+    """Les mesures d'une page de données historiques, chacune avec le script qu'elle vise.
+
+    Le script est vide pour un tableau nommé `grandeur`, sans préfixe.
+    """
+    mesures = []
+    lue = PageLue(archive, page)
+    for tableau in tableaux_historiques(page):
+        script, separateur, grandeur = tableau.nom.partition(SEPARATEUR_SCRIPT)
+        if not separateur:
+            script, grandeur = "", tableau.nom
+        donnees = lue.tableau_avec_incertitudes(tableau.nom)
+        unite = donnees.attrs["unites"]["valeur"]
+        commentaires = (
+            donnees["commentaire"] if "commentaire" in donnees else [""] * len(donnees)
+        )
+        for instant, valeur, u, commentaire in zip(
+            donnees["date"],
+            donnees["valeur"],
+            donnees["u_valeur"],
+            commentaires,
+            strict=True,
+        ):
+            if instant is None or math.isnan(valeur):
+                continue
+            quand = datetime.fromisoformat(instant)
+            texte = commentaire if isinstance(commentaire, str) else ""
+            mesures.append(
+                (
+                    script,
+                    MesureAncienne(page.id, grandeur, quand, valeur, u, unite, texte),
+                )
+            )
+    return mesures
+
+
 def mesures_historiques(
     archive: Archive, script: str, depuis: date | None = None
 ) -> list[MesureAncienne]:
@@ -140,28 +192,12 @@ def mesures_historiques(
     Un tableau nommé `script__grandeur` ne vaut que pour ce script ; un tableau nommé
     `grandeur` vaut pour tous les scripts qui ont un résultat de ce nom.
     """
-    mesures = []
-    for page in pages_historiques(archive):
-        lue = PageLue(archive, page)
-        for tableau in tableaux_historiques(page):
-            prefixe, separateur, grandeur = tableau.nom.partition(SEPARATEUR_SCRIPT)
-            if not separateur:
-                grandeur = tableau.nom
-            elif prefixe != script:
-                continue
-            donnees = lue.tableau_avec_incertitudes(tableau.nom)
-            unite = donnees.attrs["unites"]["valeur"]
-            for instant, valeur, u in zip(
-                donnees["date"], donnees["valeur"], donnees["u_valeur"], strict=True
-            ):
-                if instant is None or math.isnan(valeur):
-                    continue
-                quand = datetime.fromisoformat(instant)
-                if depuis is None or quand.date() >= depuis:
-                    mesures.append(
-                        MesureAncienne(page.id, grandeur, quand, valeur, u, unite)
-                    )
-    return mesures
+    return [
+        mesure
+        for page in pages_historiques(archive)
+        for vise, mesure in mesures_de_la_page(archive, page)
+        if vise in ("", script) and (depuis is None or mesure.date.date() >= depuis)
+    ]
 
 
 # --- Enregistrement -------------------------------------------------------------------------

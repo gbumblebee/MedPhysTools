@@ -137,7 +137,7 @@ def test_les_cahiers_suivent_le_registre_deplace(demo, tmp_path):
     etat = examiner_cahier(registre, ACTIVIMETRE)
 
     assert etat.probleme == ""
-    assert len(etat.archive.identifiants()) == 1
+    assert len(etat.archive.identifiants()) == 4
 
 
 def test_un_cahier_absent_est_explique_sans_gener_les_autres(demo):
