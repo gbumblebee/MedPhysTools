@@ -6,14 +6,17 @@ MedPhysNotebook : liste des machines, cartes de contrôle, et bilan commenté en
 - **Installer :** depuis ce dossier, `uv sync`.
 - **Découvrir :** `uv run python exemples/creer_demo.py` crée un registre de trois machines
   fictives dans `~/Demo_MedPhysSuivi`.
-- **Revenir à un contrôle :** cliquer sur un point ouvre son rapport PDF, ou MedPhysNotebook à sa
-  page. Rien à installer de plus : le Notebook vient avec `uv sync`.
-- **Faire un bilan :** *Préparer un bilan…* sur le tableau de bord, ou Machine > Bilan de suivi…
-  pour plusieurs machines. Il faut une distribution LaTeX : celle choisie dans MedPhysAnalysis
-  est reprise, sinon Fichier > Distribution LaTeX…. Pour un logo et un en-tête communs, copier et
-  adapter `exemples/mise_en_page_bilan.tex`, puis Fichier > Mise en page des bilans….
-- **Lancer :** `uv run medphyssuivi`, puis Fichier > Ouvrir un registre ; ou donner son chemin :
-  `uv run medphyssuivi ~/Demo_MedPhysSuivi/machines.toml`.
+- **Lancer :** `uv run medphyssuivi [registre]`. Sans argument, le dernier registre est repris.
+- **Windows, sans fenêtre de commande :** double-cliquer sur
+  `lanceurs/windows/medphyssuivi.vbs`. `creer_raccourci_bureau.vbs` met sur le Bureau un
+  raccourci avec le logo. Si le service bloque les `.vbs`, `lancer.bat` fait la même chose.
+  En cas d'arrêt sur une erreur, le détail est dans `%TEMP%\medphyssuivi_journal.txt`.
+- **Linux :** `lanceurs/linux/installer_lanceur.sh` l'ajoute à la liste des applications.
+- **Mac :** double-cliquer une fois sur `lanceurs/mac/installer_application.command`, qui met
+  `MedPhysSuivi.app` dans `~/Applications`. Relancer ce script si le dossier est déplacé. Pas
+  encore essayé sur un vrai Mac.
+- **Apprendre :** le [guide](docs/guide.md), de la démonstration au premier bilan réel.
+- **Bilans :** ils demandent une distribution LaTeX (TeX Live, MiKTeX).
 
 ## Essayer son partage réseau
 
@@ -46,5 +49,6 @@ cahier = "archives/activimetre_1"                           # relatif à ce fich
 
 ## Documentation
 
+- `docs/guide.md` : l'utilisation, pas à pas.
 - `docs/cahier-des-charges.md` : la conception.
 - `docs/phase-3.md` : les étapes et leur état.

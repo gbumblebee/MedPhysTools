@@ -2,10 +2,11 @@
 
 Free and open-source tools for the daily work of medical physicists.
 
-Two applications so far:
+Three applications so far:
 
 - **MedPhysNotebook**, a local laboratory notebook for quality-control measurements. It comes with a Python API, so you can read your data back with your own code.
 - **MedPhysAnalysis**, which runs your own post-processing scripts on notebook pages (fits, DICOM ROIs, follow-up over time) and turns the results into a LaTeX report. The raw data are never modified: results, reports and the exact scripts used are added to the page as attachments.
+- **MedPhysSuivi**, which follows each machine over time: control charts (2σ, 3σ, tolerance) built from the saved analyses, and a commented PDF review stored in the notebook.
 
 > **French only for now.** The interface, the documentation and the Python names (`Archive`, `mesures`, `incertitude`…) only exist in French. Translations do not exist yet.
 
@@ -47,6 +48,17 @@ uv run medphysanalysis ~/Demo_MedPhysAnalysis/archive ~/Demo_MedPhysAnalysis/ana
 ```
 
 The demo is generated on your computer: synthetic CT series of two phantoms, a 6 MV depth-dose curve, dose calibrator checks and a film dose map, with six example scripts (weighted fits with uncertainty bands, DICOM ROIs, 3D views, constancy over time, point exclusion). See the [guided tour](Analysis/docs/visite_guidee.md). Windows, macOS and Linux launchers are in `Analysis/lanceurs`. Reports need a recent LaTeX distribution (TeX Live or MiKTeX), which can be chosen from the *Fichier* menu.
+
+### MedPhysSuivi and its demo
+
+```bash
+cd MedPhysTools/Suivi
+uv sync
+uv run python exemples/creer_demo.py            # three fictional machines, in ~/Demo_MedPhysSuivi
+uv run medphyssuivi ~/Demo_MedPhysSuivi/machines.toml
+```
+
+One notebook per machine, listed in a small shared file. See the [guide](Suivi/docs/guide.md). Launchers are in `Suivi/lanceurs`.
 
 ## Examples
 
@@ -190,6 +202,7 @@ All of these are in French:
 - [Custom imports for instrument exports](Notebook/docs/imports-personnalises.md)
 - [Full specification and roadmap](Notebook/docs/cahier-des-charges.md)
 - MedPhysAnalysis: [guided tour](Analysis/docs/visite_guidee.md), [writing a post-processing script](Analysis/docs/guide-scripts.md), [specification](Analysis/docs/cahier-des-charges.md)
+- MedPhysSuivi: [guide](Suivi/docs/guide.md), [specification](Suivi/docs/cahier-des-charges.md)
 
 ## Repository layout
 
@@ -198,7 +211,8 @@ MedPhysTools/
 ├── LICENSE
 ├── README.md
 ├── Notebook/     MedPhysNotebook: application, Python package, tests and documentation
-└── Analysis/     MedPhysAnalysis: application, demo generator, example scripts, tests and documentation
+├── Analysis/     MedPhysAnalysis: application, demo generator, example scripts, tests and documentation
+└── Suivi/        MedPhysSuivi: application, demo generator, tests and documentation
 ```
 
 ## License

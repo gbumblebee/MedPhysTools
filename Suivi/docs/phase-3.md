@@ -1,6 +1,6 @@
 # Phase 3 — MedPhysSuivi : découpage en étapes
 
-**État au 2026-12-29 : étapes 0 à 2 terminées. Étape 3 codée ; reste l'essai de l'utilisateur sur son partage réseau. Étapes 4 à 8 terminées ; prochaine : étape 9.**
+**État au 2026-12-29 : étapes 0 à 2 terminées. Étape 3 codée ; reste l'essai de l'utilisateur sur son partage réseau. Étapes 4 à 8 terminées. Étape 9 : lanceurs et guide faits ; reste le premier bilan réel, par l'utilisateur.**
 
 **Objectif :** voir d'un clic l'évolution de toutes les machines d'un site, et en tirer un bilan commenté enregistré dans leur cahier.
 
@@ -70,5 +70,7 @@ Référence : [cahier des charges de MedPhysSuivi](cahier-des-charges.md).
 **Validée quand :** le PDF compile avec TeX Live ; la page contient PDF, sources, CSV et réglages ; un cahier ne reçoit que sa propre machine.
 
 ### 9. Lanceurs, guide et premier bilan réel
+
+**Contenu :** lanceurs Windows, Linux et Mac ; [guide](guide.md), avec la liste de ce qu'il faut vérifier sur le premier bilan réel.
 
 **Validée quand :** critère de passage de la phase atteint.
