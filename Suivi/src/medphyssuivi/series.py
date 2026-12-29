@@ -6,7 +6,7 @@ comme dans un script de constance, qui donne donc les mêmes chiffres.
 """
 
 from collections import defaultdict
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 
@@ -22,6 +22,12 @@ from medphyssuivi.extraits import (
     ExtraitPage,
     en_une_ligne,
     lire_extraits,
+)
+from medphyssuivi.reglages import (
+    CarteSuivie,
+    Reglages,
+    ReglagesEnregistres,
+    tracer,
 )
 
 
@@ -94,12 +100,35 @@ class SeriesMachine:
     """Tout ce qui se suit dans un cahier.
 
     `retirees` donne, pour chaque série impossible à tracer, la raison. `problemes` liste ce
-    qui n'a pas pu être lu : les autres mesures restent.
+    qui n'a pas pu être lu : les autres mesures restent. `reglages` donne les décisions
+    enregistrées pour chaque série, de la plus ancienne à celle en vigueur.
     """
 
     series: dict[str, SerieSuivie]
     retirees: dict[str, str]
     problemes: tuple[str, ...]
+    reglages: dict[str, tuple[ReglagesEnregistres, ...]] = field(default_factory=dict)
+
+    @property
+    def nouvelles(self) -> list[str]:
+        """Les séries pour lesquelles rien n'a encore été décidé : à signaler."""
+        return [nom for nom in self.series if nom not in self.reglages]
+
+    def en_vigueur(self, nom: str) -> ReglagesEnregistres | None:
+        """La dernière décision enregistrée pour une série, None si elle n'en a pas."""
+        decisions = self.reglages.get(nom)
+        return decisions[-1] if decisions else None
+
+    def reglages_de(self, nom: str) -> Reglages:
+        """Les réglages à appliquer à une série : les derniers enregistrés, ou par défaut."""
+        decision = self.en_vigueur(nom)
+        return (
+            Reglages(self.series[nom].unite) if decision is None else decision.reglages
+        )
+
+    def carte(self, nom: str) -> CarteSuivie:
+        """La carte de contrôle d'une série, avec ses réglages en vigueur."""
+        return tracer(self.series[nom], self.reglages_de(nom), self.en_vigueur(nom))
 
 
 def _nom(script: str, grandeur: str) -> str:
@@ -139,7 +168,19 @@ def lire_series(
             retirees[_nom(script, grandeur)] = en_une_ligne(erreur)
             continue
         series[serie.nom] = replace(serie, titre_script=titres.get(script, ""))
-    return SeriesMachine(series, retirees, tuple(problemes))
+    decisions: dict[str, list[ReglagesEnregistres]] = defaultdict(list)
+    for extrait in extraits:
+        for decision in extrait.reglages:
+            decisions[decision.serie].append(decision)
+    return SeriesMachine(
+        series,
+        retirees,
+        tuple(problemes),
+        {
+            nom: tuple(sorted(prises, key=lambda d: (d.rang, d.date)))
+            for nom, prises in decisions.items()
+        },
+    )
 
 
 def _grandeurs_a_suivre(

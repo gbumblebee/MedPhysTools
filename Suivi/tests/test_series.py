@@ -1,77 +1,16 @@
 """Vérifie les séries d'une machine : mêmes chiffres que les scripts, et rien de caché."""
 
-import json
-from datetime import date, datetime, timedelta, timezone
-
 import numpy as np
 import pytest
-from creer_demo import ACTIVIMETRE, SCANNER
+from conftest import importer
+from creer_demo import SCANNER
 from medphysanalysis.archivage import analyses_enregistrees, mesures_historiques
 from medphysanalysis.script import ResultatsPrecedents
-from medphystools import Archive
-from medphystools.donnees_historiques import creer_page_historique, lire_historique
-from medphystools.page import Page
 
 from medphyssuivi import extraits
 from medphyssuivi.extraits import CacheExtraits
 from medphyssuivi.registre import examiner_cahier, lire_registre
 from medphyssuivi.series import lire_series
-
-DEBUT = datetime(2026, 1, 10, 9, tzinfo=timezone.utc)
-
-
-@pytest.fixture
-def activimetre(demo):
-    return examiner_cahier(lire_registre(demo), ACTIVIMETRE).archive
-
-
-@pytest.fixture
-def cahier(tmp_path):
-    """Un cahier vide."""
-    return Archive.creer(tmp_path / "cahier", "CHU X", "G.", date(2026, 1, 1))
-
-
-@pytest.fixture
-def controler(cahier, tmp_path):
-    """Ajoute au cahier une page, avec une analyse écrite directement, sans script."""
-
-    def ajouter(
-        jour, valeur=1.0, unite="MBq", version="1.0", script="lin", page=None, rang=0
-    ):
-        if page is None:
-            quand = DEBUT + timedelta(days=jour)
-            page = cahier.nouvel_identifiant(quand, "controle")
-            cahier.creer_page(
-                Page(
-                    id=page,
-                    titre=f"Contrôle {jour}",
-                    date_mesure=quand,
-                    date_saisie=quand,
-                    auteur="G.",
-                )
-            )
-        nom = f"2026-06-01T10-00-{rang:02d}_{script}"
-        dossier = tmp_path / "preparation" / page / nom
-        dossier.mkdir(parents=True)
-        analyse = {
-            "script": {"nom": script, "titre": f"Titre {version}", "version": version},
-            "date_enregistrement": f"2026-06-01T10:00:{rang:02d}+00:00",
-        }
-        grandeur = {"valeur": valeur, "u": 0.1, "unite": unite, "libelle": "Activité"}
-        (dossier / "analyse.json").write_text(json.dumps(analyse), "utf-8")
-        (dossier / "resultats.json").write_text(
-            json.dumps({"grandeurs": {"a": grandeur}}), "utf-8"
-        )
-        cahier.joindre_dossier(page, dossier, f"analyses/{nom}")
-        return page
-
-    return ajouter
-
-
-def importer(archive, dossier, lignes):
-    chemin = dossier / "h.csv"
-    chemin.write_text(f"date;grandeur;valeur;u;unite;commentaire\n{lignes}", "utf-8")
-    return creer_page_historique(archive, lire_historique(chemin), "G.")
 
 
 def valeurs(serie):

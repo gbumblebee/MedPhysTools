@@ -27,9 +27,17 @@ from medphysanalysis.script import AnalyseRelue, Grandeur, InfoPage, MesureAncie
 from medphystools import Archive
 from medphystools.disque import chemin_affichable, ecrire_atomique, insister
 from medphystools.donnees_historiques import TAG_HISTORIQUE, tableaux_historiques
-from medphystools.page import Page
+from medphystools.page import Page, PieceJointe
 
-FORMAT_CACHE = 1
+from medphyssuivi.reglages import (
+    DOSSIER_SUIVIS,
+    FICHIER_REGLAGES,
+    ReglagesEnregistres,
+)
+from medphyssuivi.reglages import depuis_json as reglages_depuis_json
+from medphyssuivi.reglages import vers_json as reglages_vers_json
+
+FORMAT_CACHE = 2
 _FICHIERS_LUS = ("analyse.json", "resultats.json")
 # Sur un partage réseau, ouvrir un fichier est surtout de l'attente : on en ouvre plusieurs
 # à la fois.
@@ -43,8 +51,8 @@ class ExtraitPage:
     """Ce que le suivi retient d'une page.
 
     `analyses` a une analyse par script, la dernière enregistrée, et `titres` leur titre.
-    `mesures` donne les mesures historiques, chacune avec le script qu'elle vise. `empreinte`
-    et `fichiers` (taille et date de chaque fichier lu) disent si l'extrait est à jour.
+    `mesures` donne les mesures historiques, chacune avec le script qu'elle vise, et
+    `reglages` les décisions de suivi jointes à la page. `empreinte` et `fichiers` (taille et date de chaque fichier lu) disent si l'extrait est à jour.
     """
 
     id: str
@@ -54,6 +62,7 @@ class ExtraitPage:
     analyses: tuple[AnalyseRelue, ...] = ()
     titres: dict[str, str] = field(default_factory=dict)
     mesures: tuple[tuple[str, MesureAncienne], ...] = ()
+    reglages: tuple[ReglagesEnregistres, ...] = ()
     empreinte: str = ""
     fichiers: dict[str, tuple[int, int]] = field(default_factory=dict)
 
@@ -73,9 +82,38 @@ def _fichiers_utiles(page: Page) -> list[str]:
         if len(parties) == 4 and parties[1] == DOSSIER_ANALYSES:
             if parties[3] in _FICHIERS_LUS:
                 fichiers.append(piece.chemin)
+    fichiers += [piece.chemin for piece in _pieces_reglages(page)]
     if TAG_HISTORIQUE in page.tags:
         fichiers += [tableau.fichier for tableau in tableaux_historiques(page)]
     return fichiers
+
+
+def _pieces_reglages(page: Page) -> list[PieceJointe]:
+    return [
+        piece
+        for piece in page.pieces_jointes
+        if len(parties := PurePosixPath(piece.chemin).parts) == 4
+        and (parties[1], parties[3]) == (DOSSIER_SUIVIS, FICHIER_REGLAGES)
+    ]
+
+
+def _relire_reglages(
+    archive: Archive, page: Page, problemes: list[str]
+) -> tuple[ReglagesEnregistres, ...]:
+    """Relit les décisions de suivi d'une page ; une décision illisible est expliquée."""
+    lus = []
+    for piece in _pieces_reglages(page):
+        ou = f"Page « {page.id} » : les réglages « {PurePosixPath(piece.chemin).parts[2]} »"
+        try:
+            chemin = archive.emplacement_piece_jointe(page.id, piece.chemin)
+            contenu = chemin.read_bytes()
+            lus.append(reglages_depuis_json(json.loads(contenu)))
+        except (OSError, ValueError, KeyError, TypeError) as erreur:
+            problemes.append(f"{ou} sont illisibles ({en_une_ligne(erreur)}).")
+            continue
+        if hashlib.sha256(contenu).hexdigest() != piece.empreinte:
+            problemes.append(f"{ou} ont été modifiés hors du logiciel : à vérifier.")
+    return tuple(lus)
 
 
 def _dater(dossier: Path, fichiers: list[str]) -> dict[str, tuple[int, int]]:
@@ -151,6 +189,7 @@ def _extraire(
         analyses=tuple(relue for relue in relues if relue is not None),
         titres={script: analyse.titre for script, analyse in dernieres.items()},
         mesures=tuple(mesures),
+        reglages=_relire_reglages(archive, page, problemes),
         empreinte=empreinte,
         fichiers=fichiers,
     )
@@ -188,6 +227,7 @@ def _vers_json(extrait: ExtraitPage) -> dict[str, Any]:
             [script, asdict(mesure) | {"date": mesure.date.isoformat()}]
             for script, mesure in extrait.mesures
         ],
+        "reglages": [reglages_vers_json(r) for r in extrait.reglages],
         "empreinte": extrait.empreinte,
         "fichiers": extrait.fichiers,
     }
@@ -223,6 +263,7 @@ def _depuis_json(
             )
             for script, m in contenu["mesures"]
         ),
+        reglages=tuple(reglages_depuis_json(r) for r in contenu["reglages"]),
         empreinte=contenu["empreinte"],
         fichiers={nom: (t, d) for nom, (t, d) in contenu["fichiers"].items()},
     )

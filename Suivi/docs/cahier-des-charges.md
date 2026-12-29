@@ -98,11 +98,13 @@ pieces_jointes/suivis/2026-12-29T10-02-15_activimetre_linearite.ecart_max/
   suivi.json      # réglages complets, auteur, date, motif, versions des logiciels
 ```
 
-- `suivi.json` contient **l'état complet** : grandeur, affichée ou non, début de la référence, nombre de mesures, tolérance, cible, source, points exclus avec motif, centre et σ obtenus.
-- Le dernier `suivi.json` enregistré pour une grandeur, dans tout le cahier, fait foi. Les anciens restent : c'est l'historique des décisions.
+- `suivi.json` contient **l'état complet** : grandeur, affichée ou non, début de la référence, nombre de mesures, tolérance, cible, source, points exclus avec motif, centre et σ obtenus. Les valeurs y sont dans l'unité du moment ; elles sont converties si le script en change.
+- Le dernier `suivi.json` enregistré pour une grandeur, dans tout le cahier, fait foi. L'ordre vient d'un numéro, et non de l'heure : les horloges de deux PC peuvent être décalées. Les anciens restent : c'est l'historique des décisions.
+- **Deux PC à la fois.** Si une décision a été prise ailleurs depuis l'affichage, l'enregistrement est refusé et nomme son auteur.
 - Un point est désigné par sa page, sa date et sa valeur, jamais par son rang : l'ajout d'une mesure ne décale rien. Un point exclu introuvable ou dont la valeur a changé est signalé, et n'est plus exclu.
-- Si le centre ou σ recalculés diffèrent de ceux enregistrés, une analyse de la période de référence a été refaite ou ajoutée : la carte le signale.
-- Sur une page validée, le motif est écrit automatiquement et se complète, comme dans MedPhysAnalysis.
+- Si la première mesure de référence est introuvable, la référence commence à la mesure suivante, et la carte le signale.
+- Une fois la référence complète, si le centre ou σ recalculés diffèrent de ceux enregistrés, une analyse de la période de référence a été refaite ou ajoutée : la carte le signale.
+- Le motif décrit automatiquement ce qui change, et se complète, comme dans MedPhysAnalysis. Il est à écrire soi-même pour exclure un point ou le réintégrer.
 
 ## 7. Interface
 

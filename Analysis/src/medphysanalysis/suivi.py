@@ -117,6 +117,7 @@ def carte_de_controle(  # noqa: PLR0913 - chaque réglage est nommé
     exclus: Exclusion | None = None,
     exclusion: str = "",
     titre: str = "",
+    depart: int | None = None,
 ) -> CarteDeControle:
     """Compare chaque mesure au centre et à l'écart-type d'une période de référence.
 
@@ -124,6 +125,8 @@ def carte_de_controle(  # noqa: PLR0913 - chaque réglage est nommé
       l'incertitude-type (k = 1), pour les barres d'erreur seulement.
     - `reference` : la référence commence à la première mesure faite ce jour-là ou après
       (vide : à la première mesure). À avancer après un étalonnage ou une réparation.
+    - `depart` : à la place de `reference`, la position (à partir de 0) de la première mesure
+      de référence, pour distinguer deux mesures du même jour.
     - `nombre_reference` : combien de mesures, celle de départ comprise, donnent le centre
       (moyenne) et σ (écart-type expérimental, n − 1). Les points exclus et les valeurs
       absentes ne comptent pas : la mesure suivante prend leur place.
@@ -137,14 +140,21 @@ def carte_de_controle(  # noqa: PLR0913 - chaque réglage est nommé
     y = np.asarray(list(valeurs), dtype=float)
     exclus = exclus or Exclusion()
     _verifier(dates, y, u, nombre_reference, tolerance, exclus)
-    depart = lire_date(reference) if isinstance(reference, str) else reference
-    if isinstance(depart, datetime):
-        depart = depart.date()
+    if depart is not None and reference is not None:
+        raise ValueError("Donner `reference` ou `depart`, pas les deux.")
+    if depart is not None and not 0 <= depart < max(len(y), 1):
+        raise ValueError("Le départ de la référence ne correspond à aucune mesure.")
+    jour = lire_date(reference) if isinstance(reference, str) else reference
+    if isinstance(jour, datetime):
+        jour = jour.date()
 
     numeros = np.arange(len(y))
     exclu = np.isin(numeros, exclus.lignes)
     compte = np.isfinite(y) & ~exclu
-    apres = np.array([depart is None or _jour(d) >= depart for d in dates], dtype=bool)
+    if depart is not None:
+        apres = numeros >= depart
+    else:
+        apres = np.array([jour is None or _jour(d) >= jour for d in dates], dtype=bool)
     lignes_reference = np.flatnonzero(compte & apres)[:nombre_reference]
     apres_depart = apres & (
         numeros >= (lignes_reference[0] if len(lignes_reference) else len(y))

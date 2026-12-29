@@ -159,3 +159,14 @@ def test_une_couleur_inconnue_est_refusee():
     )
     with pytest.raises(ResultatsInvalides, match="oups"):
         normaliser(Resultats(graphes={"g": graphe}))
+
+
+def test_le_depart_distingue_deux_mesures_du_meme_jour():
+    dates = [datetime(2026, 1, 1, heure) for heure in (8, 9, 10, 11)]
+    valeurs = [5.0, 10.0, 10.1, 9.9]
+    carte = carte_de_controle(dates, valeurs, depart=1, nombre_reference=3)
+    assert carte.tableau["reference"].tolist() == [False, True, True, True]
+    with pytest.raises(ValueError):
+        carte_de_controle(dates, valeurs, depart=1, reference="01/01/2026")
+    with pytest.raises(ValueError):
+        carte_de_controle(dates, valeurs, depart=4)

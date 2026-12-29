@@ -1,6 +1,6 @@
 # Phase 3 — MedPhysSuivi : découpage en étapes
 
-**État au 2026-12-29 : étapes 0 à 2 terminées. Étape 3 codée ; reste l'essai de l'utilisateur sur son partage réseau. Prochaine : étape 4.**
+**État au 2026-12-29 : étapes 0 à 2 terminées. Étape 3 codée ; reste l'essai de l'utilisateur sur son partage réseau. Étape 4 terminée ; prochaine : étape 5.**
 
 **Objectif :** voir d'un clic l'évolution de toutes les machines d'un site, et en tirer un bilan commenté enregistré dans leur cahier.
 
