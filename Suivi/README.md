@@ -7,6 +7,17 @@ MedPhysNotebook. En cours de développement : le cœur existe, pas encore l'inte
 - **Découvrir :** `uv run python exemples/creer_demo.py` crée un registre de trois machines
   fictives dans `~/Demo_MedPhysSuivi`.
 
+## Essayer son partage réseau
+
+Avec des données fictives, effacées à la fin ; aucun vrai cahier n'est lu ni modifié. Mettre
+un dossier du partage où l'on peut écrire :
+
+    uv run medphyssuivi-essai vitesse "Z:/essai"
+    uv run medphyssuivi-essai verrou "Z:/essai"
+
+Pour le verrou, lancer la commande sur un PC, puis la même sur un autre dans la minute : le
+second doit afficher RÉUSSI.
+
 ## Le registre des machines
 
 Un fichier TOML, en général sur un partage réseau. Il se modifie à la main :

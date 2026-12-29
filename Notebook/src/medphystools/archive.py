@@ -372,6 +372,10 @@ class Archive:
         """
         return self._verrou_ecriture.prendre()
 
+    def dernier_commit(self) -> str:
+        """L'identifiant du dernier commit : il change à chaque écriture d'un logiciel."""
+        return self._depot.tete()
+
     # --- Machines --------------------------------------------------------------
 
     @_ecriture

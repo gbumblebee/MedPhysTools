@@ -12,6 +12,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 for logiciel in ("MEDPHYSNOTEBOOK", "MEDPHYSANALYSIS", "MEDPHYSSUIVI"):
     os.environ[f"{logiciel}_CONFIG"] = tempfile.mkdtemp(prefix="medphyssuivi-tests-")
 
+os.environ["MEDPHYSSUIVI_CACHE"] = tempfile.mkdtemp(prefix="medphyssuivi-cache-")
 os.environ["MEDPHYSANALYSIS_CACHE"] = tempfile.mkdtemp(prefix="medphyssuivi-cache-")
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "exemples"))

@@ -10,22 +10,19 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
-from medphysanalysis.archivage import (
-    AnalyseArchivee,
-    analyses_de_la_page,
-    mesures_de_la_page,
-)
-from medphysanalysis.resultats import lire_grandeurs
 from medphysanalysis.script import (
     AnalyseRelue,
-    InfoPage,
     MesureAncienne,
     ResultatsPrecedents,
 )
 from medphystools import Archive
-from medphystools.donnees_historiques import TAG_HISTORIQUE
-from medphystools.fichiers import FichierManquant, empreinte_fichier
-from medphystools.page import Page
+
+from medphyssuivi.extraits import (
+    CacheExtraits,
+    ExtraitPage,
+    en_une_ligne,
+    lire_extraits,
+)
 
 
 @dataclass(frozen=True)
@@ -109,40 +106,25 @@ def _nom(script: str, grandeur: str) -> str:
     return f"{script}.{grandeur}" if script else grandeur
 
 
-def lire_series(archive: Archive) -> SeriesMachine:
-    """Relit toutes les séries d'un cahier, sans rien y écrire ni charger d'image."""
-    problemes: list[str] = []
-    pages: dict[str, Page] = {}
+def lire_series(
+    archive: Archive, cache: CacheExtraits | None = None, rapide: bool = False
+) -> SeriesMachine:
+    """Relit toutes les séries d'un cahier, sans rien y écrire ni charger d'image.
+
+    `cache` évite de relire ce qui n'a pas changé ; `rapide` : voir `lire_extraits`.
+    """
+    extraits, problemes = lire_extraits(archive, cache, rapide)
+    pages = {extrait.id: extrait for extrait in extraits}
     analyses: dict[str, list[AnalyseRelue]] = defaultdict(list)
     historiques: dict[str, list[MesureAncienne]] = defaultdict(list)
     titres: dict[str, str] = {}
-
-    for id_page in archive.identifiants():
-        try:
-            page = archive.lire_page(id_page)
-        except Exception as erreur:  # noqa: BLE001 - une page abîmée ne cache pas les autres
-            problemes.append(f"Page « {id_page} » illisible : {_en_une_ligne(erreur)}")
-            continue
-        pages[id_page] = page
-        # Une seule analyse par script et par page : la dernière enregistrée.
-        dernieres = {a.script: a for a in analyses_de_la_page(archive, page, problemes)}
+    for extrait in extraits:
+        for analyse in extrait.analyses:
+            analyses[analyse.script].append(analyse)
+        for script, mesure in extrait.mesures:
+            historiques[script].append(mesure)
         # L'identifiant d'une page commence par sa date : le titre le plus récent reste.
-        titres |= {script: a.titre for script, a in dernieres.items()}
-        for script, analyse in dernieres.items():
-            relue = _relire(page, analyse, problemes)
-            if relue is not None:
-                analyses[script].append(relue)
-        if TAG_HISTORIQUE in page.tags:
-            try:
-                mesures = mesures_de_la_page(archive, page)
-            except (OSError, ValueError, KeyError) as erreur:
-                problemes.append(
-                    f"Page « {id_page} » : données historiques illisibles, "
-                    f"{_en_une_ligne(erreur)}"
-                )
-                continue
-            for script, mesure in mesures:
-                historiques[script].append(mesure)
+        titres |= extrait.titres
 
     series: dict[str, SerieSuivie] = {}
     retirees: dict[str, str] = {}
@@ -154,39 +136,10 @@ def lire_series(archive: Archive) -> SeriesMachine:
                 script, grandeur, analyses.get(script, []), anciennes, pages
             )
         except ValueError as erreur:
-            retirees[_nom(script, grandeur)] = _en_une_ligne(erreur)
+            retirees[_nom(script, grandeur)] = en_une_ligne(erreur)
             continue
         series[serie.nom] = replace(serie, titre_script=titres.get(script, ""))
     return SeriesMachine(series, retirees, tuple(problemes))
-
-
-def _relire(
-    page: Page, analyse: AnalyseArchivee, problemes: list[str]
-) -> AnalyseRelue | None:
-    """Relit les grandeurs d'une analyse ; None, avec l'explication, si c'est impossible."""
-    ou = f"Page « {page.id} » : l'analyse « {analyse.dossier.name} »"
-    chemin = analyse.dossier / "resultats.json"
-    attendue = {p.chemin: p.empreinte for p in page.pieces_jointes}.get(
-        f"pieces_jointes/{analyse.destination}/resultats.json"
-    )
-    try:
-        grandeurs = lire_grandeurs(analyse.dossier)
-        if attendue is not None and empreinte_fichier(chemin) != attendue:
-            problemes.append(
-                f"{ou} a été modifiée hors du logiciel : ses valeurs sont à vérifier."
-            )
-    except (OSError, ValueError, KeyError, TypeError, FichierManquant):
-        problemes.append(f"{ou} n'a pas de résultats lisibles.")
-        return None
-    return AnalyseRelue(
-        InfoPage(page.id, page.titre, page.date_mesure),
-        analyse.script,
-        analyse.version,
-        analyse.date,
-        grandeurs,
-        {},
-        analyse.dossier,
-    )
 
 
 def _grandeurs_a_suivre(
@@ -217,7 +170,7 @@ def _construire(
     grandeur: str,
     analyses: list[AnalyseRelue],
     historiques: list[MesureAncienne],
-    pages: dict[str, Page],
+    pages: dict[str, ExtraitPage],
 ) -> SerieSuivie:
     """Assemble une série. Lève `ValueError` si ses unités sont incompatibles."""
     precedents = ResultatsPrecedents(analyses, historiques)
@@ -257,7 +210,3 @@ def _construire(
         points=points,
         libelle=retenues[-1].grandeurs[grandeur].libelle if retenues else "",
     )
-
-
-def _en_une_ligne(erreur: Exception) -> str:
-    return " ".join(str(erreur).split())

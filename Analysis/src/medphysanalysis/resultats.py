@@ -414,11 +414,9 @@ def _grandeurs_depuis_json(description: dict[str, Any]) -> dict[str, Grandeur]:
     }
 
 
-def lire_grandeurs(dossier: Path) -> dict[str, Grandeur]:
-    """Relit les seules grandeurs d'une analyse, sans ses images ni ses tableaux."""
-    return _grandeurs_depuis_json(
-        json.loads((dossier / "resultats.json").read_text(encoding="utf-8"))
-    )
+def decoder_grandeurs(contenu: bytes) -> dict[str, Grandeur]:
+    """Les seules grandeurs d'un fichier `resultats.json` déjà lu, sans tableaux ni images."""
+    return _grandeurs_depuis_json(json.loads(contenu))
 
 
 def lire_resultats(dossier: Path) -> ResultatsNormalises:

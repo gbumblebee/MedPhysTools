@@ -12,6 +12,8 @@ from medphystools import Archive
 from medphystools.donnees_historiques import creer_page_historique, lire_historique
 from medphystools.page import Page
 
+from medphyssuivi import extraits
+from medphyssuivi.extraits import CacheExtraits
 from medphyssuivi.registre import examiner_cahier, lire_registre
 from medphyssuivi.series import lire_series
 
@@ -253,3 +255,102 @@ def test_un_resultat_modifie_a_la_main_est_signale(cahier, controler):
     assert valeurs(resultat.series["lin.a"]) == [1.5]
     (probleme,) = resultat.problemes
     assert "hors du logiciel" in probleme
+
+
+# --- Cache --------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def cache(tmp_path):
+    return CacheExtraits(tmp_path / "cache")
+
+
+@pytest.fixture
+def relues(monkeypatch):
+    """Les pages réellement relues, et non reprises du cache."""
+    pages = []
+    extraire = extraits._extraire
+
+    def noter(archive, id_page, *reste):
+        pages.append(id_page)
+        return extraire(archive, id_page, *reste)
+
+    monkeypatch.setattr(extraits, "_extraire", noter)
+    return pages
+
+
+@pytest.mark.parametrize("rapide", [False, True])
+def test_le_cache_donne_les_memes_series(activimetre, cache, relues, rapide):
+    attendu = lire_series(activimetre)
+    assert lire_series(activimetre, cache) == attendu
+    relues.clear()
+
+    assert lire_series(activimetre, cache, rapide) == attendu
+    assert relues == []
+
+
+@pytest.mark.parametrize("rapide", [False, True])
+def test_seule_la_page_changee_est_relue(cahier, controler, cache, relues, rapide):
+    controler(0, 1.0)
+    changee = controler(1, 2.0)
+    lire_series(cahier, cache)
+    relues.clear()
+
+    controler(1, 5.0, page=changee, rang=1)
+    nouvelle = controler(2, 3.0)
+
+    serie = lire_series(cahier, cache, rapide).series["lin.a"]
+    assert valeurs(serie) == [1.0, 5.0, 3.0]
+    assert sorted(relues) == sorted([changee, nouvelle])
+
+
+def test_une_page_supprimee_quitte_le_cache(cahier, controler, cache):
+    controler(0, 1.0)
+    supprimee = controler(1, 2.0)
+    lire_series(cahier, cache)
+    cahier.supprimer_page(supprimee)
+
+    for rapide in (True, True, False):
+        serie = lire_series(cahier, cache, rapide).series["lin.a"]
+        assert valeurs(serie) == [1.0]
+
+
+def test_une_valeur_historique_corrigee_est_relue(cahier, cache, tmp_path):
+    page = importer(cahier, tmp_path, "01/02/2025;a;5;0,1;MBq;\n")
+    lire_series(cahier, cache)
+    (tableau,) = [g.nom for g in page.mesures]
+    donnees = cahier.lire_tableau(page.id, tableau).to_dict("list") | {"valeur": [6.0]}
+    cahier.modifier_page(page, tableaux={tableau: donnees})
+
+    assert valeurs(lire_series(cahier, cache, rapide=True).series["a"]) == [6.0]
+
+
+def test_un_probleme_reste_signale_avec_le_cache(cahier, controler, cache):
+    controler(0, 1.0)
+    page = controler(1, 2.0)
+    lire_series(cahier, cache)
+    (chemin,) = cahier.emplacement_page(page).rglob("resultats.json")
+    chemin.write_text(chemin.read_text("utf-8").replace("2.0", "2.55"), "utf-8")
+
+    for rapide in (False, False, True, True):
+        resultat = lire_series(cahier, cache, rapide)
+        assert valeurs(resultat.series["lin.a"]) == [1.0, 2.55]
+        assert len(resultat.problemes) == 1
+
+
+@pytest.mark.parametrize("contenu", ["{", "[]", '{"format": 0}', '{"format": 1}'])
+def test_un_cache_abime_ou_efface_se_reconstruit(cahier, controler, cache, contenu):
+    controler(0, 1.0)
+    attendu = lire_series(cahier, cache)
+    cache.chemin(cahier).write_text(contenu, "utf-8")
+    assert lire_series(cahier, cache, rapide=True) == attendu
+    cache.chemin(cahier).unlink()
+    assert lire_series(cahier, cache, rapide=True) == attendu
+    assert cache.chemin(cahier).is_file()
+
+
+def test_un_cache_impossible_a_ecrire_ne_gene_pas(cahier, controler, tmp_path):
+    controler(0, 1.0)
+    (tmp_path / "fichier").write_text("", "utf-8")
+    cache = CacheExtraits(tmp_path / "fichier" / "cache")
+    assert valeurs(lire_series(cahier, cache).series["lin.a"]) == [1.0]
