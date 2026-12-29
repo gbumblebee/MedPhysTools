@@ -98,7 +98,7 @@ def dessiner_carte(  # noqa: PLR0913 - chaque réglage du dessin est nommé
     if periode is not None:
         axes.set_xlim(*periode)
     _cadrer(axes, serie, suivie, visibles, k)
-    _nommer_limites(axes, suivie, c)
+    _nommer_limites(axes, serie, suivie, c)
     if not visibles:
         axes.text(
             0.5,
@@ -196,8 +196,14 @@ def _tracer_limites(axes: Axes, suivie: CarteSuivie, c: CouleursDessin) -> None:
         )
 
 
-def _nommer_limites(axes: Axes, suivie: CarteSuivie, c: CouleursDessin) -> None:
+def _nommer_limites(
+    axes: Axes, serie: SerieSuivie, suivie: CarteSuivie, c: CouleursDessin
+) -> None:
     """Écrit le nom des limites, une fois l'axe cadré."""
+    # « tolérance » s'écrit à droite, sauf si « référence » y est déjà.
+    retenues = suivie.carte.tableau["reference"]
+    dates = [instant(p) for p, r in zip(serie.points, retenues, strict=True) if r]
+    a_gauche = bool(dates) and mdates.date2num(min(dates)) > sum(axes.get_xlim()) / 2
     limites = [(nom, valeur) for nom, valeur, _ in _limites(suivie)]
     centre = suivie.carte.centre
     bas, haut = axes.get_ylim()
@@ -207,8 +213,11 @@ def _nommer_limites(axes: Axes, suivie: CarteSuivie, c: CouleursDessin) -> None:
             # Au-delà de la ligne, dans le graphe : la marge est celle des σ, et les deux
             # limites peuvent être confondues.
             sens = 1 if valeur >= suivie.carte.cible else -1
-            position, decalage = (-4, 3 * sens), 0.0
-            alignement = {"ha": "right", "va": "bottom" if sens > 0 else "top"}
+            position = (4 if a_gauche else -4, 3 * sens)
+            alignement = {
+                "ha": "left" if a_gauche else "right",
+                "va": "bottom" if sens > 0 else "top",
+            }
         else:
             # Dans la marge. Des limites serrées s'écartent du centre pour rester lisibles.
             rang = 0 if nom == "centre" else int(nom[1]) - 1
@@ -219,7 +228,7 @@ def _nommer_limites(axes: Axes, suivie: CarteSuivie, c: CouleursDessin) -> None:
             alignement = {"ha": "left", "va": "center"}
         axes.annotate(
             nom,
-            xy=(1, valeur),
+            xy=(0 if nom == "tolérance" and a_gauche else 1, valeur),
             xycoords=("axes fraction", "data"),
             xytext=position,
             textcoords="offset points",

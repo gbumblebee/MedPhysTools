@@ -9,19 +9,17 @@ import html
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from datetime import datetime, time, timedelta
 from pathlib import Path
 
 from medphystools import Archive
 from medphystools.disque import chemin_affichable
 from medphystools.interface import theme
 from medphystools.interface.messages import message_erreur
-from PySide6.QtCore import QDate, QObject, QPoint, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QObject, QPoint, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
-    QDateEdit,
     QDialog,
     QHBoxLayout,
     QLabel,
@@ -36,7 +34,6 @@ from PySide6.QtWidgets import (
 from medphyssuivi.dessin import (
     COULEURS,
     SYMBOLES,
-    Periode,
     decrire_point,
     etendue,
 )
@@ -44,6 +41,7 @@ from medphyssuivi.enregistrement import Choix, enregistrer_choix
 from medphyssuivi.etat import LIBELLES, EtatMachine, Niveau, etat_de
 from medphyssuivi.extraits import CacheExtraits
 from medphyssuivi.interface.carte import VueCarte
+from medphyssuivi.interface.choix_periode import ChoixPeriode
 from medphyssuivi.interface.dialogues_reglages import (
     DialogueDecision,
     DialogueGrandeurs,
@@ -55,14 +53,6 @@ from medphyssuivi.reglages import Reglages, designer, tracer
 from medphyssuivi.retour import NotebookLance, commande_notebook, rapports_du_point
 from medphyssuivi.series import Point, SeriesMachine, lire_series
 
-# Libellé, et nombre de jours jusqu'à aujourd'hui ; None pour tout, 0 pour un choix de dates.
-PERIODES = (
-    ("Toutes les mesures", None),
-    ("12 derniers mois", 365),
-    ("3 dernières années", 1096),
-    ("5 dernières années", 1826),
-    ("Du… au…", 0),
-)
 _AVERTISSEMENTS_MONTRES = 4
 # Le temps de constater que MedPhysNotebook s'est bien lancé.
 DELAI_LANCEMENT_MS = 5000
@@ -87,6 +77,7 @@ class TableauDeBord(QWidget):
     """Les cartes de contrôle d'une machine, leurs filtres et leurs réglages."""
 
     retour_demande = Signal()
+    bilan_demande = Signal()
     etat_relu = Signal(object)
 
     def __init__(self, cache: CacheExtraits) -> None:
@@ -111,6 +102,11 @@ class TableauDeBord(QWidget):
         self.etat.setObjectName("discret")
         self.bouton_grandeurs = QPushButton("Grandeurs à afficher…")
         self.bouton_grandeurs.clicked.connect(self.demander_grandeurs)
+        self.bouton_bilan = QPushButton("Préparer un bilan…")
+        self.bouton_bilan.setToolTip(
+            "Commenter les cartes affichées, et en faire un PDF."
+        )
+        self.bouton_bilan.clicked.connect(self.bilan_demande)
         entete = QHBoxLayout()
         entete.addWidget(self.bouton_retour)
         entete.addSpacing(8)
@@ -118,6 +114,7 @@ class TableauDeBord(QWidget):
         entete.addSpacing(8)
         entete.addWidget(self.etat, stretch=1)
         entete.addWidget(self.bouton_grandeurs)
+        entete.addWidget(self.bouton_bilan)
 
         self.avertissements = QLabel()
         self.avertissements.setObjectName("alerte")
@@ -142,24 +139,17 @@ class TableauDeBord(QWidget):
         disposition.addWidget(self.zone, stretch=1)
 
     def _creer_filtres(self) -> QHBoxLayout:
-        self.filtre_periode = QComboBox()
-        for libelle, jours in PERIODES:
-            self.filtre_periode.addItem(libelle, jours)
-        aujourd_hui = QDate.currentDate()
-        self.filtre_debut = QDateEdit(aujourd_hui.addYears(-1))
-        self.filtre_fin = QDateEdit(aujourd_hui)
-        for champ in (self.filtre_debut, self.filtre_fin):
-            champ.setCalendarPopup(True)
-            champ.setDisplayFormat("dd/MM/yyyy")
-            champ.hide()
-            champ.dateChanged.connect(self.filtrer)
+        self.choix_periode = ChoixPeriode()
+        self.choix_periode.change.connect(self.filtrer)
+        self.filtre_periode = self.choix_periode.liste
+        self.filtre_debut = self.choix_periode.debut
+        self.filtre_fin = self.choix_periode.fin
         self.filtre_script = QComboBox()
         self.filtre_script.addItem("Tous les scripts", None)
         self.filtre_hors_limites = QCheckBox("Hors limites seulement")
         self.filtre_hors_limites.setToolTip(
             "Garde les grandeurs dont la dernière mesure dépasse 2σ, 3σ ou la tolérance."
         )
-        self.filtre_periode.currentIndexChanged.connect(self.filtrer)
         self.filtre_script.currentIndexChanged.connect(self.filtrer)
         self.filtre_hors_limites.toggled.connect(self.filtrer)
         legende = QLabel(
@@ -172,9 +162,7 @@ class TableauDeBord(QWidget):
         legende.setObjectName("discret")
         ligne = QHBoxLayout()
         for champ in (
-            self.filtre_periode,
-            self.filtre_debut,
-            self.filtre_fin,
+            self.choix_periode,
             self.filtre_script,
             self.filtre_hors_limites,
         ):
@@ -266,6 +254,7 @@ class TableauDeBord(QWidget):
         self.bouton_grandeurs.setEnabled(
             not self._occupe and self.lecture.series is not None
         )
+        self.bouton_bilan.setEnabled(not self._occupe and bool(self.cartes))
         for carte in self.cartes.values():
             carte.bouton_reglages.setEnabled(not self._occupe)
 
@@ -333,26 +322,8 @@ class TableauDeBord(QWidget):
         self.filtre_script.setCurrentIndex(max(self.filtre_script.findData(choisi), 0))
         self.filtre_script.blockSignals(False)
 
-    def periode(self) -> Periode | None:
-        """La période choisie, None pour toutes les mesures."""
-        jours = self.filtre_periode.currentData()
-        if jours is None:
-            return None
-        if jours:
-            fin = datetime.combine(datetime.now().date(), time.max)
-            return fin - timedelta(days=jours), fin
-        debut, fin = self.filtre_debut.date(), self.filtre_fin.date()
-        debut, fin = min(debut, fin), max(debut, fin)
-        return (
-            datetime.combine(debut.toPython(), time.min),
-            datetime.combine(fin.toPython(), time.max),
-        )
-
     def filtrer(self) -> None:
         """Applique les filtres. Toutes les cartes gardent la même période en abscisse."""
-        dates_choisies = self.filtre_periode.currentData() == 0
-        self.filtre_debut.setVisible(dates_choisies)
-        self.filtre_fin.setVisible(dates_choisies)
         script = self.filtre_script.currentData()
         hors_limites = self.filtre_hors_limites.isChecked()
         montrees = [
@@ -361,7 +332,7 @@ class TableauDeBord(QWidget):
             if (script is None or carte.serie.script == script)
             and (not hors_limites or carte.niveau >= Niveau.ALERTE)
         ]
-        periode = self.periode() or etendue([c.serie for c in montrees])
+        periode = self.choix_periode.periode() or etendue([c.serie for c in montrees])
         for carte in self.cartes.values():
             montree = carte in montrees
             carte.setVisible(montree)

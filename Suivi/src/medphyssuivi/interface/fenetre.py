@@ -3,6 +3,8 @@
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
+from medphysanalysis.interface import preferences as preferences_analysis
+from medphysanalysis.rapport import definir_dossier_latex, dossier_bin_latex
 from medphystools.interface import theme
 from medphystools.interface.messages import message_erreur
 from medphystools.interface.ramasse_miettes import assurer_ramasse_miettes_principal
@@ -29,6 +31,7 @@ from medphyssuivi.extraits import CacheExtraits
 from medphyssuivi.interface import preferences
 from medphyssuivi.interface.dialogue_machine import DialogueMachine
 from medphyssuivi.interface.liste_machines import ListeMachines
+from medphyssuivi.interface.page_bilan import DialogueMachines, PageBilan
 from medphyssuivi.interface.tableau_de_bord import TableauDeBord
 from medphyssuivi.registre import (
     Machine,
@@ -88,9 +91,13 @@ class FenetreSuivi(QMainWindow):
         self.tableau = TableauDeBord(self.liste.cache)
         self.tableau.retour_demande.connect(self.revenir_a_la_liste)
         self.tableau.etat_relu.connect(self.liste.remplacer_etat)
+        self.tableau.bilan_demande.connect(self.preparer_bilan_affiche)
+        self.bilan = PageBilan(self.liste.cache)
+        self.bilan.retour_demande.connect(self.quitter_bilan)
         self.pages = QStackedWidget()
         self.pages.addWidget(accueil)
         self.pages.addWidget(self.tableau)
+        self.pages.addWidget(self.bilan)
         contenu = QWidget()
         QVBoxLayout(contenu).addWidget(self.pages)
         self.setCentralWidget(contenu)
@@ -128,12 +135,24 @@ class FenetreSuivi(QMainWindow):
             ]
         )
         fichier.addSeparator()
+        fichier.addActions(
+            [
+                self._action("Distribution LaTeX…", self.demander_latex),
+                self._action("Mise en page des bilans…", self.demander_mise_en_page),
+                self._action(
+                    "Bilans sans mise en page commune",
+                    lambda: self.choisir_mise_en_page(None),
+                ),
+            ]
+        )
+        fichier.addSeparator()
         fichier.addAction(
             self._action("Quitter", self.close, QKeySequence.StandardKey.Quit)
         )
 
         self.menu_machine = self.menuBar().addMenu("&Machine")
         self.action_ouvrir = self._action("Tableau de bord", self.ouvrir_machine)
+        self.action_bilan = self._action("Bilan de suivi…", self.demander_bilan)
         self.action_ajouter = self._action("Ajouter une machine…", self.demander_ajout)
         self.action_modifier = self._action("Modifier…", self.demander_modification)
         self.action_retirer = self._action(
@@ -142,6 +161,7 @@ class FenetreSuivi(QMainWindow):
         self.menu_machine.addActions(
             [
                 self.action_ouvrir,
+                self.action_bilan,
                 self.action_ajouter,
                 self.action_modifier,
                 self.action_retirer,
@@ -168,13 +188,16 @@ class FenetreSuivi(QMainWindow):
 
     def _actualiser_actions(self) -> None:
         ouvert = self.registre is not None
-        # Sur le tableau de bord, le registre ne se modifie pas.
-        en_liste = not self.sur_tableau()
+        # Hors de la liste, le registre ne se modifie pas.
+        en_liste = self.pages.currentIndex() == 0
         choisie = en_liste and self.liste.machine_choisie() is not None
         self.bouton_ouvrir.setEnabled(choisie)
         self.action_ouvrir.setEnabled(choisie)
         self.bouton_actualiser.setEnabled(ouvert)
-        self.action_actualiser.setEnabled(ouvert)
+        self.action_actualiser.setEnabled(ouvert and not self.sur_bilan())
+        self.action_bilan.setEnabled(
+            ouvert and en_liste and bool(self.registre.machines)
+        )
         self.action_ajouter.setEnabled(ouvert and en_liste)
         self.action_modifier.setEnabled(choisie)
         self.action_retirer.setEnabled(choisie)
@@ -253,7 +276,79 @@ class FenetreSuivi(QMainWindow):
         self.pages.setCurrentIndex(0)
         self._actualiser_actions()
 
+    # --- Bilan de suivi -----------------------------------------------------------------------
+
+    def sur_bilan(self) -> bool:
+        return self.pages.currentWidget() is self.bilan
+
+    def _choisir_machines(self) -> list[Machine]:
+        dialogue = DialogueMachines(self.registre, self.liste.machine_choisie(), self)
+        if dialogue.exec() == QDialog.DialogCode.Accepted:
+            return dialogue.machines()
+        return []
+
+    def demander_bilan(self) -> None:
+        """Prépare le bilan d'une ou plusieurs machines, depuis la liste."""
+        machines = self._choisir_machines()
+        if machines:
+            self._montrer_bilan(machines)
+
+    def preparer_bilan_affiche(self) -> None:
+        """Prépare le bilan de la machine du tableau de bord, sur la même période."""
+        if self.tableau.machine is not None:
+            self._montrer_bilan([self.tableau.machine])
+
+    def _montrer_bilan(self, machines: list[Machine]) -> None:
+        depuis_tableau = self.sur_tableau()
+        self.pages.setCurrentWidget(self.bilan)
+        self.bilan.ouvrir(
+            self.registre,
+            machines,
+            self.tableau.choix_periode if depuis_tableau else None,
+        )
+        self._actualiser_actions()
+
+    def quitter_bilan(self) -> None:
+        """Revient d'où l'on venait : le tableau de bord, ou la liste."""
+        self.bilan.fermer()
+        if self.tableau.machine is not None:
+            self.pages.setCurrentWidget(self.tableau)
+        else:
+            self.pages.setCurrentIndex(0)
+        self._actualiser_actions()
+
+    def demander_latex(self) -> None:
+        dossier = QFileDialog.getExistingDirectory(
+            self, "Dossier de la distribution LaTeX (TeX Live, MiKTeX)"
+        )
+        if dossier:
+            self.choisir_latex(Path(dossier))
+
+    def choisir_latex(self, dossier: Path) -> None:
+        if dossier_bin_latex(dossier) is None:
+            self.afficher_erreur(
+                f"Aucun lualatex ni pdflatex dans {dossier}, ni dans son dossier bin."
+            )
+            return
+        definir_dossier_latex(dossier)
+        preferences.retenir("dossier_latex", str(dossier))
+
+    def demander_mise_en_page(self) -> None:
+        chemin, _ = QFileDialog.getOpenFileName(
+            self,
+            "Mise en page commune des bilans : logo, en-tête",
+            preferences.lire("mise_en_page_bilan") or "",
+            "Fichier LaTeX (*.tex)",
+        )
+        if chemin:
+            self.choisir_mise_en_page(Path(chemin))
+
+    def choisir_mise_en_page(self, chemin: Path | None) -> None:
+        preferences.retenir("mise_en_page_bilan", str(chemin) if chemin else "")
+
     def _installer(self, registre: Registre) -> None:
+        if self.sur_bilan():
+            self.quitter_bilan()
         if self.sur_tableau():
             self.revenir_a_la_liste()
         self.registre = registre
@@ -318,6 +413,7 @@ class FenetreSuivi(QMainWindow):
 
     def closeEvent(self, evenement: QCloseEvent) -> None:  # noqa: N802 - nom imposé par Qt
         self.liste.arreter()
+        self.bilan.arreter()
         self.tableau.fermer()
         super().closeEvent(evenement)
 
@@ -325,6 +421,12 @@ class FenetreSuivi(QMainWindow):
 def demarrer(arguments: Sequence[str]) -> FenetreSuivi:
     """Crée la fenêtre, avec le registre donné ou le dernier ouvert."""
     fenetre = FenetreSuivi()
+    # À défaut d'un choix fait ici, le LaTeX choisi dans MedPhysAnalysis.
+    latex = preferences.lire("dossier_latex") or preferences_analysis.lire(
+        "dossier_latex"
+    )
+    if latex and Path(latex).is_dir():
+        definir_dossier_latex(Path(latex))
     if arguments:
         fenetre.ouvrir_registre(Path(arguments[0]).expanduser())
         return fenetre

@@ -42,7 +42,9 @@ MedPhysTools/
       registre.py                   # machines du site
       series.py                     # grandeurs suivies d'une machine, cache local
       reglages.py                   # référence, tolérance, exclusions
-      bilan.py                      # rapport LaTeX et page de bilan
+      bilan.py                      # contenu du bilan et brouillon
+      bilan_latex.py                # graphes, sources LaTeX et PDF
+      bilan_enregistrement.py       # page de bilan dans les cahiers
       interface/                    # seul sous-paquet autorisé à importer Qt
     tests/   docs/   exemples/   lanceurs/
 ```
@@ -154,14 +156,20 @@ MedPhysSuivi lance le Notebook installé avec lui, dans un programme à part : i
 
 ## 8. Bilan de suivi
 
-1. Depuis le tableau de bord, *Préparer un bilan* : période, et grandeurs parmi celles affichées.
-2. Chaque graphe est montré avec un champ de commentaire. Un brouillon est gardé dans `analyses_en_cours/` du cahier.
-3. Le PDF est composé sans trame à écrire : tableau récapitulatif (grandeur, dernière valeur, référence, σ, tolérance, statut, brouillon ou non), puis, pour chaque grandeur, titre, graphe vectoriel et commentaire daté et signé. Les réglages et points exclus, avec leurs motifs, sont imprimés. Une trame de mise en page commune (logo, en-tête) est facultative.
-4. L'enregistrement crée une page « Bilan de suivi du JJ/MM/AAAA » dans le cahier de la machine, en brouillon, de tag `bilan-suivi`. Elle contient les commentaires et, en pièces jointes, le PDF, ses sources LaTeX, les graphes, un CSV des points et les réglages utilisés.
+1. Depuis le tableau de bord, *Préparer un bilan…* ; ou, depuis la liste, *Machine > Bilan de suivi…* pour une ou plusieurs machines. On choisit la période, et les grandeurs parmi celles affichées. Une grandeur affichée mais non retenue est nommée dans le bilan.
+2. Chaque graphe est montré avec un champ de commentaire. Un brouillon est gardé à mesure dans `analyses_en_cours/` du cahier, un par utilisateur. Un commentaire est signé par la dernière personne qui en a changé le texte.
+3. Le PDF est composé sans trame à écrire : tableau récapitulatif (grandeur, dernière valeur, référence, σ, tolérance, statut, brouillon ou non), puis, pour chaque grandeur, titre, graphe vectoriel et commentaire daté et signé. Les réglages et points exclus, avec leurs motifs, sont imprimés. Une trame de mise en page commune (logo, en-tête) est facultative : un fichier `.tex` lu à la fin du préambule et copié avec ses images (`exemples/mise_en_page_bilan.tex`). LaTeX est celui choisi ici, sinon dans MedPhysAnalysis, sinon celui du système.
+4. L'enregistrement crée une page « Bilan de suivi du JJ/MM/AAAA » dans le cahier de la machine, en brouillon, de tag `bilan-suivi`. Elle contient les commentaires et, en pièces jointes, le PDF, ses sources LaTeX, les graphes, un CSV des points et les réglages utilisés, dans `pieces_jointes/bilan/`.
+
+**Période.** Elle choisit les mesures tracées, comptées et jugées : l'état est celui de la dernière mesure non exclue de la période. Centre et σ viennent toujours de la période de référence, où qu'elle soit. Le CSV contient toute la série, avec une colonne qui dit si le point est dans la période.
+
+**Texte.** Il s'imprime comme il est écrit. Un caractère que la police n'a pas est signalé ; le texte complet est aussi dans la page du cahier.
 
 Un graphe sans commentaire est signalé avant l'enregistrement, sans l'empêcher.
 
 **Plusieurs machines.** Le PDF peut couvrir plusieurs machines, une section chacune. Le PDF complet est alors exporté dans un dossier choisi, et chaque cahier reçoit une page avec sa seule section : un cahier ne contient jamais les données d'une autre machine.
+
+**En cas d'échec.** Tous les PDF sont composés avant la première écriture : si l'un échoue, aucun cahier n'est touché. Si un cahier refuse ensuite sa page, les autres la reçoivent, et le bilan reste ouvert sur les seules machines en échec.
 
 ## 9. Écriture partagée et rapidité
 

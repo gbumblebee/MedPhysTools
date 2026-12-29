@@ -4,7 +4,7 @@ Une grandeur n'est jugée que si quelqu'un a choisi de l'afficher. Ce qui empêc
 toujours dit : un état « conforme » ne cache jamais une grandeur illisible.
 """
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from enum import IntEnum
@@ -103,13 +103,18 @@ def niveau_du_point(suivie: CarteSuivie, position: int) -> Niveau:
     return _NIVEAUX[statut]
 
 
-def juger(suivie: CarteSuivie) -> tuple[Niveau, int | None]:
-    """L'état d'une carte, et la position de la mesure jugée : la dernière non exclue."""
+def juger(
+    suivie: CarteSuivie, parmi: Collection[int] | None = None
+) -> tuple[Niveau, int | None]:
+    """L'état d'une carte, et la position de la mesure jugée : la dernière non exclue.
+
+    `parmi` limite la recherche à certaines positions, comme celles d'une période.
+    """
     tableau = suivie.carte.tableau
     comptees = [
         position
         for position, statut in enumerate(tableau["statut"])
-        if statut not in (EXCLU, SANS_VALEUR)
+        if statut not in (EXCLU, SANS_VALEUR) and (parmi is None or position in parmi)
     ]
     if not comptees:
         return Niveau.NON_JUGE, None

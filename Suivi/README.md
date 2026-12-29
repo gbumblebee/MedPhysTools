@@ -1,14 +1,17 @@
 # MedPhysSuivi
 
 Suivi des machines dans le temps, à partir des analyses enregistrées dans les cahiers
-MedPhysNotebook. En cours de développement : la liste des machines et leur
-tableau de bord existent, pas encore le bilan imprimé.
+MedPhysNotebook : liste des machines, cartes de contrôle, et bilan commenté en PDF.
 
 - **Installer :** depuis ce dossier, `uv sync`.
 - **Découvrir :** `uv run python exemples/creer_demo.py` crée un registre de trois machines
   fictives dans `~/Demo_MedPhysSuivi`.
 - **Revenir à un contrôle :** cliquer sur un point ouvre son rapport PDF, ou MedPhysNotebook à sa
   page. Rien à installer de plus : le Notebook vient avec `uv sync`.
+- **Faire un bilan :** *Préparer un bilan…* sur le tableau de bord, ou Machine > Bilan de suivi…
+  pour plusieurs machines. Il faut une distribution LaTeX : celle choisie dans MedPhysAnalysis
+  est reprise, sinon Fichier > Distribution LaTeX…. Pour un logo et un en-tête communs, copier et
+  adapter `exemples/mise_en_page_bilan.tex`, puis Fichier > Mise en page des bilans….
 - **Lancer :** `uv run medphyssuivi`, puis Fichier > Ouvrir un registre ; ou donner son chemin :
   `uv run medphyssuivi ~/Demo_MedPhysSuivi/machines.toml`.
 

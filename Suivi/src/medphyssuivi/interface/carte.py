@@ -27,7 +27,7 @@ from medphyssuivi.dessin import (
     instant,
     positions_visibles,
 )
-from medphyssuivi.etat import LIBELLES, juger
+from medphyssuivi.etat import LIBELLES, Niveau, juger
 from medphyssuivi.reglages import CarteSuivie, ReglagesEnregistres
 from medphyssuivi.series import SerieSuivie
 
@@ -88,10 +88,8 @@ class VueCarte(QWidget):
         titre.setTextFormat(Qt.TextFormat.PlainText)
         titre.setObjectName("titre_page")
         titre.setToolTip(serie.nom)
-        self.etat = QLabel(
-            f"<font color='{COULEURS[self.niveau]}'>{SYMBOLES[self.niveau]}</font> "
-            f"{html.escape(LIBELLES[self.niveau])}"
-        )
+        self.etat = QLabel()
+        self.montrer_niveau(self.niveau)
         self.bouton_reglages = QPushButton("Réglages…")
         self.bouton_reglages.setToolTip("Référence, tolérance et valeur cible.")
         self.bouton_reglages.clicked.connect(
@@ -127,6 +125,12 @@ class VueCarte(QWidget):
         disposition.addWidget(self.decision)
         disposition.addWidget(self.avertissements)
         disposition.addWidget(self.canevas)
+
+    def montrer_niveau(self, niveau: Niveau) -> None:
+        self.etat.setText(
+            f"<font color='{COULEURS[niveau]}'>{SYMBOLES[niveau]}</font> "
+            f"{html.escape(LIBELLES[niveau])}"
+        )
 
     def tracer(self, periode: Periode | None) -> None:
         """Redessine la carte sur une période, aux couleurs du thème en cours."""
