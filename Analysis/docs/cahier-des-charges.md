@@ -171,6 +171,13 @@ D'autres types interactifs (ROI dessinée, profil) viendront au besoin, un par u
 - On ne peut laisser vide qu'une entrée facultative.
 - La correspondance est enregistrée avec l'analyse, et proposée de nouveau pour les pages du même gabarit.
 
+### 5.1 Scripts proposés et exécution groupée
+
+- **Proposition.** Quand on choisit une ou plusieurs pages, l'application liste les scripts dont toutes les entrées obligatoires y sont trouvées par leur nom normalisé : ceux qu'on peut exécuter tels quels, sans assignation à la main. Un script qui ne lit que des analyses précédentes (`Precedents`, un suivi) n'est pas proposé : il ne lit rien dans la page. Un script illisible est ignoré ici ; il reste expliqué quand on le choisit dans la liste.
+- **Cocher.** Les scripts proposés sont cochés d'office ; on en décoche, ou tout coche et tout décoche d'un bouton.
+- **Exécution groupée.** *Exécuter les scripts cochés* les lance l'un après l'autre, avec leurs paramètres par défaut, dans un fil séparé ; la barre d'état dit où on en est. Une erreur dans un script n'arrête pas les suivants. Chaque résultat va dans le cache, comme une exécution ordinaire, et son statut (✓ réussi, ✗ erreur) s'affiche à côté du titre, tant que les pages choisies ne changent pas.
+- **Relecture et enregistrement.** Un double-clic sur un script proposé l'ouvre, avec ses résultats relus du cache. L'enregistrement reste fait script par script, après relecture et contrôles cochés : rien n'est enregistré automatiquement.
+
 ## 6. Exécution, sauvegarde des résultats et rejeu
 
 - **Exécution.** Le script s'exécute dans le processus de l'application. Il est rechargé à chaque exécution, ainsi que ses modules perso : une modification du fichier est prise en compte sans relancer l'application. Une erreur affiche la trace complète, sans fermer l'application.
@@ -236,7 +243,7 @@ Une application de bureau PySide6 qui ouvre une archive du Notebook en lecture, 
 
 | Zone | Rôle |
 |---|---|
-| Choix | dossier des scripts (liste des scripts et de leur titre), pages de l'archive (filtres du Notebook) |
+| Choix | dossier des scripts (liste des scripts et de leur titre), pages de l'archive (filtres du Notebook), scripts proposés pour les pages choisies et leur exécution groupée (section 5.1) |
 | Entrées | panneau de correspondance (section 5) |
 | Paramètres | formulaire généré (section 4.2), exclusion de points sur le tableau ou le graphe, choix de coupe dans le visualiseur |
 | Résultats | un onglet par nature : grandeurs, tableaux, graphes, images, DICOM, contrôles ; annotation par capture |

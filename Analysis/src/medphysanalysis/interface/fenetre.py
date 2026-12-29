@@ -109,6 +109,13 @@ from medphysanalysis.interface.vues_resultats import (
     VueImage,
     VueTableau,
 )
+from medphysanalysis.proposition import (
+    DescriptionsScripts,
+    ResultatGroupe,
+    ScriptPropose,
+    executer_groupe,
+    proposer,
+)
 from medphysanalysis.rapport import (
     Compilation,
     compiler,
@@ -134,6 +141,8 @@ class _Signaux(QObject):
     """Résultats renvoyés par les fils de travail vers l'interface."""
 
     fini = Signal(object, object)  # (jeton, résultat ou exception)
+    avance = Signal(str)  # où en est l'exécution groupée
+    groupe_fini = Signal(object)  # list[ResultatGroupe] ou exception
 
 
 # --- Panneau de gauche ----------------------------------------------------------------------
@@ -146,11 +155,16 @@ class PanneauChoix(QWidget):
     pages_choisies = Signal()
     analyse_ouverte = Signal(object)  # AnalyseArchivee
     analyse_rejouee = Signal(object)
+    execution_groupee_demandee = Signal(object)  # list[ScriptPropose]
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.archive: Archive | None = None
         self.dossier_scripts: Path | None = None
+        self._descriptions: DescriptionsScripts | None = None
+        # Pour les mêmes pages, la liste reconstruite garde cases et résultats groupés.
+        self._pages_proposees: tuple[str, ...] = ()
+        self._resultats_groupe: dict[Path, ResultatGroupe] = {}
         self.description: DescriptionScript | None = None
         self._pages: dict[str, Page] = {}
 
@@ -201,6 +215,36 @@ class PanneauChoix(QWidget):
         )
         aide_pages.setObjectName("discret")
 
+        titre_proposes = QLabel("Scripts proposés pour ces pages")
+        titre_proposes.setObjectName("section")
+        self.liste_proposes = QListWidget()
+        self.liste_proposes.setToolTip(
+            "Les scripts dont toutes les entrées sont trouvées dans les pages choisies.\n"
+            "Double-clic : ouvrir le script et ses résultats."
+        )
+        self.liste_proposes.itemDoubleClicked.connect(self._ouvrir_propose)
+        self.liste_proposes.itemChanged.connect(
+            lambda _i: self._actualiser_boutons_proposes()
+        )
+        self.bouton_tout_cocher = QPushButton("Tout cocher")
+        self.bouton_tout_cocher.clicked.connect(lambda: self.cocher_proposes(True))
+        self.bouton_tout_decocher = QPushButton("Tout décocher")
+        self.bouton_tout_decocher.clicked.connect(lambda: self.cocher_proposes(False))
+        self.bouton_executer_proposes = QPushButton("Exécuter les scripts cochés")
+        self.bouton_executer_proposes.setToolTip(
+            "Exécute chaque script coché avec ses paramètres par défaut. Les résultats\n"
+            "s'ouvrent ensuite d'un double-clic ; l'enregistrement se fait script par\n"
+            "script, après relecture."
+        )
+        self.bouton_executer_proposes.clicked.connect(
+            lambda: self.execution_groupee_demandee.emit(self.proposes_coches())
+        )
+        ligne_proposes = QHBoxLayout()
+        for bouton in (self.bouton_tout_cocher, self.bouton_tout_decocher):
+            ligne_proposes.addWidget(bouton)
+        ligne_proposes.addStretch(1)
+        ligne_proposes.addWidget(self.bouton_executer_proposes)
+
         titre_analyses = QLabel("Analyses enregistrées")
         titre_analyses.setObjectName("section")
         self.liste_analyses = QListWidget()
@@ -238,15 +282,20 @@ class PanneauChoix(QWidget):
         disposition.addWidget(self.case_compatibles)
         disposition.addWidget(self.table_pages, stretch=4)
         disposition.addWidget(aide_pages)
+        disposition.addWidget(titre_proposes)
+        disposition.addWidget(self.liste_proposes, stretch=2)
+        disposition.addLayout(ligne_proposes)
         disposition.addWidget(titre_analyses)
         disposition.addWidget(self.liste_analyses, stretch=2)
         disposition.addLayout(ligne_analyses)
         self._actualiser_boutons_analyses()
+        self._actualiser_boutons_proposes()
 
     # --- Scripts ------------------------------------------------------------------------
 
     def definir_dossier_scripts(self, dossier: Path | None) -> None:
         self.dossier_scripts = dossier
+        self._descriptions = DescriptionsScripts(dossier) if dossier else None
         self.actualiser_scripts()
 
     def actualiser_scripts(self) -> None:
@@ -280,6 +329,7 @@ class PanneauChoix(QWidget):
         self.liste_scripts.blockSignals(False)
         if choisi is not None:
             self.script_choisi.emit(self.script_courant())
+        self.actualiser_proposes()
 
     def _dossier(
         self,
@@ -438,7 +488,90 @@ class PanneauChoix(QWidget):
 
     def _sur_pages(self) -> None:
         self.actualiser_analyses()
+        self.actualiser_proposes()
         self.pages_choisies.emit()
+
+    # --- Scripts proposés -----------------------------------------------------------------
+
+    def actualiser_proposes(self) -> None:
+        """Les scripts exécutables tels quels sur les pages choisies, cochés d'office."""
+        identifiants = tuple(self.ids_choisis())
+        decoches: set[Path] = set()
+        if identifiants == self._pages_proposees:
+            decoches = {
+                i.data(Qt.ItemDataRole.UserRole).chemin
+                for i in self._items_proposes()
+                if i.checkState() != Qt.CheckState.Checked
+            }
+        else:
+            self._resultats_groupe = {}
+        self._pages_proposees = identifiants
+        self.liste_proposes.blockSignals(True)
+        self.liste_proposes.clear()
+        pages = self.pages_choisies_contenu()
+        if self._descriptions is not None and pages:
+            for propose in proposer(self._descriptions.toutes(), pages):
+                item = QListWidgetItem(propose.titre)
+                item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+                item.setCheckState(
+                    Qt.CheckState.Unchecked
+                    if propose.chemin in decoches
+                    else Qt.CheckState.Checked
+                )
+                item.setData(Qt.ItemDataRole.UserRole, propose)
+                item.setToolTip(f"{propose.description.nom}\n{propose.chemin}")
+                self.liste_proposes.addItem(item)
+        self.liste_proposes.blockSignals(False)
+        self._marquer_resultats()
+        self._actualiser_boutons_proposes()
+
+    def _items_proposes(self) -> list[QListWidgetItem]:
+        return [self.liste_proposes.item(i) for i in range(self.liste_proposes.count())]
+
+    def proposes(self) -> list[ScriptPropose]:
+        return [i.data(Qt.ItemDataRole.UserRole) for i in self._items_proposes()]
+
+    def proposes_coches(self) -> list[ScriptPropose]:
+        return [
+            i.data(Qt.ItemDataRole.UserRole)
+            for i in self._items_proposes()
+            if i.checkState() == Qt.CheckState.Checked
+        ]
+
+    def cocher_proposes(self, coche: bool) -> None:
+        etat = Qt.CheckState.Checked if coche else Qt.CheckState.Unchecked
+        for item in self._items_proposes():
+            item.setCheckState(etat)
+
+    def _actualiser_boutons_proposes(self) -> None:
+        present = self.liste_proposes.count() > 0
+        self.bouton_tout_cocher.setEnabled(present)
+        self.bouton_tout_decocher.setEnabled(present)
+        self.bouton_executer_proposes.setEnabled(bool(self.proposes_coches()))
+
+    def afficher_resultats_groupe(self, resultats: Sequence[ResultatGroupe]) -> None:
+        """Note le résultat de chaque script exécuté à côté de son titre."""
+        self._resultats_groupe.update({r.propose.chemin: r for r in resultats})
+        self._marquer_resultats()
+
+    def _marquer_resultats(self) -> None:
+        self.liste_proposes.blockSignals(True)
+        for item in self._items_proposes():
+            propose: ScriptPropose = item.data(Qt.ItemDataRole.UserRole)
+            resultat = self._resultats_groupe.get(propose.chemin)
+            if resultat is None:
+                continue
+            item.setText(f"{'✓' if resultat.reussi else '✗'} {propose.titre}")
+            item.setToolTip(
+                f"{resultat.resume}\n{propose.chemin}\nDouble-clic : ouvrir les résultats."
+                if resultat.reussi
+                else f"{resultat.erreur}\nDouble-clic : ouvrir le script."
+            )
+        self.liste_proposes.blockSignals(False)
+
+    def _ouvrir_propose(self, item: QListWidgetItem) -> None:
+        propose: ScriptPropose = item.data(Qt.ItemDataRole.UserRole)
+        self.choisir_script(propose.chemin)
 
     # --- Analyses enregistrées ------------------------------------------------------------
 
@@ -954,6 +1087,9 @@ class FenetreAnalyse(QMainWindow):
         self.choix.pages_choisies.connect(self._sur_pages)
         self.choix.analyse_ouverte.connect(self.relire_analyse)
         self.choix.analyse_rejouee.connect(self.rejouer_analyse)
+        self.choix.execution_groupee_demandee.connect(self.executer_groupe)
+        self._signaux.groupe_fini.connect(self._sur_fin_groupe)
+        self.resultats_groupe: list[ResultatGroupe] = []
 
         self.panneau_script = PanneauScript()
         self.entrees = PanneauEntrees()
@@ -986,6 +1122,7 @@ class FenetreAnalyse(QMainWindow):
         self.etat = QLabel()
         self.etat.setObjectName("discret")
         self.etat.setWordWrap(True)
+        self._signaux.avance.connect(self.etat.setText)
         self.bouton_executer = QPushButton("Exécuter")
         self.bouton_executer.setObjectName("principal")
         self.bouton_executer.setShortcut(QKeySequence("F5"))
@@ -1249,6 +1386,58 @@ class FenetreAnalyse(QMainWindow):
             self._signaux.fini.emit(jeton, resultat)
 
         threading.Thread(target=travailler, daemon=True).start()
+
+    def executer_groupe(self, proposes: Sequence[ScriptPropose]) -> None:
+        """Exécute les scripts cochés l'un après l'autre, dans un fil séparé."""
+        if not proposes or self.archive is None:
+            return
+        if self._en_cours:
+            self.informer(
+                "Exécution groupée", "Un calcul est en cours : relancez à sa fin."
+            )
+            return
+        self._minuteur.stop()
+        self._en_cours = True
+        self.choix.bouton_executer_proposes.setEnabled(False)
+        archive, pages = self.archive, self.choix.pages_choisies_contenu()
+        proposes = list(proposes)
+
+        def avancement(rang: int, total: int, propose: ScriptPropose) -> None:
+            self._signaux.avance.emit(
+                f"Exécution groupée {rang + 1}/{total} : {propose.titre}…"
+            )
+
+        def travailler() -> None:
+            try:
+                resultat: object = executer_groupe(
+                    archive, proposes, pages, avancement=avancement
+                )
+            except Exception as erreur:  # noqa: BLE001 - renvoyée à l'interface
+                resultat = erreur
+            self._signaux.groupe_fini.emit(resultat)
+
+        threading.Thread(target=travailler, daemon=True).start()
+
+    def _sur_fin_groupe(self, resultat: object) -> None:
+        self._en_cours = False
+        self.choix._actualiser_boutons_proposes()
+        if isinstance(resultat, Exception):
+            self.etat.setText(f"Exécution groupée interrompue : {resultat}")
+            return
+        self.resultats_groupe = list(resultat)
+        self.choix.afficher_resultats_groupe(self.resultats_groupe)
+        reussis = sum(r.reussi for r in self.resultats_groupe)
+        echecs = len(self.resultats_groupe) - reussis
+        texte = f"Exécution groupée : {reussis} script(s) réussi(s)"
+        if echecs:
+            texte += f", {echecs} en erreur"
+        self.etat.setText(
+            texte + ". Double-cliquez sur un script proposé pour voir ses résultats ;"
+            " l'enregistrement se fait script par script."
+        )
+        if self._a_relancer:
+            self._a_relancer = False
+            self.executer()
 
     def attendre_calcul(self, delai_ms: int = 60000) -> None:
         """Pour les tests et les scripts : attend la fin du calcul en cours."""

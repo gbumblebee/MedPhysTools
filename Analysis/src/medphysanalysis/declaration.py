@@ -7,6 +7,8 @@ du fichier est prise en compte sans relancer l'application.
 from __future__ import annotations
 
 import ast
+import contextlib
+import functools
 import importlib.util
 import inspect
 import sys
@@ -152,28 +154,45 @@ class DescriptionScript:
 
 # --- Chargement ---------------------------------------------------------------------------
 
+# Les dossiers de scripts dont des modules perso peuvent être chargés.
 _RACINES: set[Path] = set()
 
 
-def _sous(chemin: str | None, racine: Path) -> bool:
-    if not chemin:
-        return False
-    try:
-        Path(chemin).resolve().relative_to(racine.resolve())
-    except ValueError:
-        return False
-    return True
+@functools.lru_cache(maxsize=None)
+def _resolu(fichier: str) -> Path:
+    """Le chemin réel du fichier d'un module, demandé une seule fois au disque.
+
+    Des milliers de modules sont chargés (numpy, scipy, Qt…) : les résoudre tous à chaque
+    chargement de script prendrait près d'une seconde par dossier de scripts utilisé.
+    """
+    return Path(fichier).resolve()
 
 
 def modules_perso(racine: Path) -> dict[str, Path]:
     """Les modules chargés depuis le dossier des scripts, par nom : les modules perso."""
+    racine = racine.resolve()
     trouves: dict[str, Path] = {}
     for nom, module in list(sys.modules.items()):
         fichier = getattr(module, "__file__", None)
-        if nom.startswith("_medphysanalysis_script_") or not _sous(fichier, racine):
+        if not fichier or nom.startswith("_medphysanalysis_script_"):
             continue
-        trouves[nom] = Path(fichier).resolve()
+        chemin = _resolu(fichier)
+        if chemin.is_relative_to(racine):
+            trouves[nom] = chemin
     return trouves
+
+
+def _oublier_module(nom: str) -> None:
+    """Retire un module perso de la mémoire, et sa version compilée du disque.
+
+    Python juge le `.pyc` à jour d'après la date du fichier, à la seconde près, et sa
+    taille : une valeur corrigée dans la même seconde passerait inaperçue.
+    """
+    module = sys.modules.pop(nom)
+    compile_ = getattr(module, "__cached__", None)
+    if compile_:
+        with contextlib.suppress(OSError):
+            Path(compile_).unlink(missing_ok=True)
 
 
 def charger_module(chemin: Path, racine: Path | None = None) -> ModuleType:
@@ -187,13 +206,16 @@ def charger_module(chemin: Path, racine: Path | None = None) -> ModuleType:
     if not chemin.is_file():
         raise ScriptInvalide(f"Le script « {chemin} » est introuvable.")
     # Deux dossiers de scripts peuvent avoir des modules de même nom (la copie d'une analyse
-    # archivée, par exemple) : on oublie ceux de tous les dossiers déjà utilisés.
+    # archivée, par exemple) : on oublie ceux du dossier précédent. Un dossier nettoyé, qui
+    # n'est plus dans sys.path, ne peut plus rien charger : on ne le parcourt plus ensuite.
     _RACINES.add(racine)
-    for ancienne in _RACINES:
+    for ancienne in tuple(_RACINES):
         for nom in modules_perso(ancienne):
-            del sys.modules[nom]
+            _oublier_module(nom)
         if str(ancienne) in sys.path:
             sys.path.remove(str(ancienne))
+        if ancienne != racine:
+            _RACINES.discard(ancienne)
     importlib.invalidate_caches()
     sys.path.insert(0, str(racine))
     nom_module = f"_medphysanalysis_script_{chemin.stem}"

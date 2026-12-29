@@ -374,3 +374,43 @@ def test_un_clic_exclut_un_controle_du_suivi(fenetre, monkeypatch):
     vue = fenetre.vue_graphes.pile.currentWidget()
     assert list(vue.graphe.points_exclus) == [False, True, False]
     capture_ecran(fenetre, "17_controle_exclu")
+
+
+def test_les_scripts_proposes_s_executent_en_groupe(fenetre, qtbot):
+    choix = fenetre.choix
+    assert choix.liste_proposes.count() == 0  # aucune page choisie
+    choix.choisir_pages(ids_par_tag(fenetre.archive, "uniformite")[-1:])
+    assert [p.description.nom for p in choix.proposes()] == ["scanner_uniformite"]
+    assert choix.bouton_executer_proposes.isEnabled()
+    # Décoché : rien à exécuter.
+    choix.cocher_proposes(False)
+    assert not choix.bouton_executer_proposes.isEnabled()
+    choix.cocher_proposes(True)
+
+    choix.bouton_executer_proposes.click()
+    qtbot.waitUntil(lambda: bool(fenetre.resultats_groupe), timeout=120000)
+    assert [r.reussi for r in fenetre.resultats_groupe] == [True]
+    assert choix.liste_proposes.item(0).text().startswith("✓")
+    assert "1 script(s) réussi(s)" in fenetre.etat.text()
+
+    # Double-clic : le script s'ouvre, ses résultats viennent du cache.
+    choix._ouvrir_propose(choix.liste_proposes.item(0))
+    fenetre.attendre_calcul()
+    assert fenetre.description.nom == "scanner_uniformite"
+    assert fenetre.execution is not None and fenetre.execution.depuis_cache
+    # La liste garde le résultat groupé et les cases tant que les pages ne changent pas.
+    assert choix.liste_proposes.item(0).text().startswith("✓")
+    capture_ecran(fenetre, "20_scripts_proposes")
+    choix.choisir_pages(ids_par_tag(fenetre.archive, "rendement")[-1:])
+    assert not any(
+        choix.liste_proposes.item(i).text().startswith("✓")
+        for i in range(choix.liste_proposes.count())
+    )
+
+
+def test_une_page_de_linearite_propose_plusieurs_scripts(fenetre):
+    choix = fenetre.choix
+    choix.choisir_pages(ids_par_tag(fenetre.archive, "linearite"))
+    noms = [p.description.nom for p in choix.proposes()]
+    assert "activimetre_linearite" in noms
+    assert all(n.startswith("activimetre") for n in noms)

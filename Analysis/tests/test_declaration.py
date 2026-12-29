@@ -4,6 +4,7 @@ import textwrap
 
 import pytest
 
+from medphysanalysis import declaration
 from medphysanalysis.declaration import ScriptInvalide, lire_script
 
 ENTETE = """
@@ -87,3 +88,29 @@ def test_un_module_perso_modifie_est_relu(tmp_path):
     assert lire_script(chemin).titre == "v1"
     (tmp_path / "aide.py").write_text("VALEUR = 2\n", encoding="utf-8")
     assert lire_script(chemin).titre == "v2"
+
+
+def test_recharger_un_script_ne_resout_pas_encore_tous_les_modules(tmp_path):
+    script = ecrire(tmp_path, "def analyser(k: float = 1.0) -> Resultats: ...\n")
+    lire_script(script)
+    avant = declaration._resolu.cache_info().misses
+    lire_script(script)
+    assert declaration._resolu.cache_info().misses == avant
+
+
+def test_deux_dossiers_gardent_chacun_leur_module_de_meme_nom(tmp_path):
+    scripts = []
+    for titre in ("un", "deux"):
+        dossier = tmp_path / titre
+        dossier.mkdir()
+        (dossier / "aide.py").write_text(f"TITRE = {titre!r}\n", encoding="utf-8")
+        scripts.append(
+            ecrire(
+                dossier,
+                "from aide import TITRE\ndef analyser(k: float = 1.0) -> Resultats: ...\n",
+            )
+        )
+    # Aller et retour : le dossier oublié est de nouveau suivi quand on y revient.
+    titres = [lire_script(s).titre for s in (*scripts, *scripts)]
+    assert titres == ["un", "deux", "un", "deux"]
+    assert declaration._RACINES == {scripts[-1].parent.resolve()}
