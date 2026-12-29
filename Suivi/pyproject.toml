@@ -1,0 +1,43 @@
+[project]
+name = "medphyssuivi"
+version = "0.1.0"
+description = "MedPhysSuivi : suivi des machines dans le temps, à partir des cahiers MedPhysNotebook"
+readme = "README.md"
+license = "MIT"
+authors = [
+    { name = "gbumblebee" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "medphysanalysis",
+    "medphystools",
+    "tomlkit>=0.15.3",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.6,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+extend-exclude = ["docs"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "ANN"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["ANN"]
+"exemples/**" = ["ANN"]
+
+[tool.uv.sources]
+medphysanalysis = { path = "../Analysis", editable = true }
+medphystools = { path = "../Notebook", editable = true }
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "pytest-qt>=4.5.0",
+    "ruff>=0.17.8",
+]

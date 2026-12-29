@@ -1,6 +1,6 @@
 # Phase 3 — MedPhysSuivi : découpage en étapes
 
-**État au 2026-12-29 : étape 0 terminée ; prochaine : étape 1.**
+**État au 2026-12-29 : étapes 0 et 1 terminées ; prochaine : étape 2.**
 
 **Objectif :** voir d'un clic l'évolution de toutes les machines d'un site, et en tirer un bilan commenté enregistré dans leur cahier.
 

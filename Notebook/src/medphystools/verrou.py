@@ -81,8 +81,10 @@ def _utilisateur() -> str:
 class VerrouEcriture:
     """Le verrou d'une archive. Le même fil peut le prendre plusieurs fois de suite."""
 
-    def __init__(self, chemin: Path) -> None:
+    def __init__(self, chemin: Path, sujet: str = "L'archive") -> None:
+        """`sujet` nomme, dans les messages, ce que protège le verrou."""
         self.chemin = chemin
+        self.sujet = sujet
         # Entre les fils de ce programme ; le verrou du système sépare les programmes.
         self._fils = threading.RLock()
         self._niveau = 0
@@ -121,7 +123,7 @@ class VerrouEcriture:
         while not _essayer(descripteur):
             if time.monotonic() >= limite:
                 raise ArchiveOccupee(
-                    f"L'archive est en cours d'écriture par {self.detenteur()}. Rien n'a "
+                    f"{self.sujet} est en cours d'écriture par {self.detenteur()}. Rien n'a "
                     "été enregistré : attendre la fin de cette écriture, puis réessayer."
                 )
             time.sleep(random.uniform(*_PAUSES))

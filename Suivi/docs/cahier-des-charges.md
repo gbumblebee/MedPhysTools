@@ -68,7 +68,8 @@ cahier = "archives/activimetre_1"       # relatif au registre, ou absolu
 - **`identifiant`** suit le format du Notebook. S'il est donné et que le cahier ne le déclare pas, la machine est signalée : le chemin désigne sans doute un autre cahier.
 - **Un chemin relatif** part du dossier du registre : le partage peut changer de lettre d'un PC à l'autre.
 - **Un cahier absent ou illisible** laisse la machine dans la liste, grisée, avec la raison. Les autres s'affichent.
-- **Une entrée invalide** (nom en double, champ manquant) est expliquée, sans empêcher les autres.
+- **Une entrée invalide** (champ manquant ou inconnu, nom ou cahier déjà pris par une autre machine) est expliquée, sans empêcher les autres.
+- **Une modification depuis l'interface** ne réécrit que la machine concernée : les commentaires et les entrées à corriger restent (bibliothèque `tomlkit`). Le registre a son propre verrou, dans un fichier voisin. Une machine changée entre-temps par un autre PC n'est pas écrasée.
 
 ## 5. Grandeurs suivies
 
