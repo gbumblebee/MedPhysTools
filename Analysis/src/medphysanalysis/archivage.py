@@ -25,10 +25,16 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
 
 from medphystools.archive import Archive
+from medphystools.donnees_historiques import (
+    SEPARATEUR_SCRIPT,
+    pages_historiques,
+    tableaux_historiques,
+)
+from medphystools.lecture import PageLue
 
 from medphysanalysis.environnements import copier_environnements
 from medphysanalysis.resultats import lire_resultats
-from medphysanalysis.script import AnalyseRelue, InfoPage
+from medphysanalysis.script import AnalyseRelue, InfoPage, MesureAncienne
 
 if TYPE_CHECKING:
     from medphysanalysis.execution import Execution
@@ -124,6 +130,38 @@ def analyses_enregistrees(
             )
         )
     return relues
+
+
+def mesures_historiques(
+    archive: Archive, script: str, depuis: date | None = None
+) -> list[MesureAncienne]:
+    """Les mesures antérieures au cahier qui concernent un script, de toute l'archive.
+
+    Un tableau nommé `script__grandeur` ne vaut que pour ce script ; un tableau nommé
+    `grandeur` vaut pour tous les scripts qui ont un résultat de ce nom.
+    """
+    mesures = []
+    for page in pages_historiques(archive):
+        lue = PageLue(archive, page)
+        for tableau in tableaux_historiques(page):
+            prefixe, separateur, grandeur = tableau.nom.partition(SEPARATEUR_SCRIPT)
+            if not separateur:
+                grandeur = tableau.nom
+            elif prefixe != script:
+                continue
+            donnees = lue.tableau_avec_incertitudes(tableau.nom)
+            unite = donnees.attrs["unites"]["valeur"]
+            for instant, valeur, u in zip(
+                donnees["date"], donnees["valeur"], donnees["u_valeur"], strict=True
+            ):
+                if instant is None or math.isnan(valeur):
+                    continue
+                quand = datetime.fromisoformat(instant)
+                if depuis is None or quand.date() >= depuis:
+                    mesures.append(
+                        MesureAncienne(page.id, grandeur, quand, valeur, u, unite)
+                    )
+    return mesures
 
 
 # --- Enregistrement -------------------------------------------------------------------------

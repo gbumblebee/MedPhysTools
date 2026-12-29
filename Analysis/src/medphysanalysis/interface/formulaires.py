@@ -159,7 +159,8 @@ class PanneauEntrees(QWidget):
         self._remplir(etats)
         if description.precedents:
             noms = ", ".join(
-                f"{p.libelle} (analyses « {p.precedents.script} » enregistrées)"
+                f"{p.libelle} (analyses « {p.precedents.script} » enregistrées"
+                f"{' et données historiques' if p.precedents.historique else ''})"
                 for p in description.precedents
             )
             self.precedents.setText(f"Relu sans recalcul dans l'archive : {noms}.")

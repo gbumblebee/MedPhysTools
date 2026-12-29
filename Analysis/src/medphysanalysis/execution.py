@@ -34,11 +34,12 @@ from typing import Any
 import pandas as pd
 from medphystools.archive import Archive
 from medphystools.disque import chemin_affichable
+from medphystools.donnees_historiques import pages_historiques
 from medphystools.lecture import PageLue
 from medphystools.page import Fichier, Identifiant, Page, Tableau, vers_json
 from medphystools.unites import convertir, convertir_ecart
 
-from medphysanalysis.archivage import analyses_enregistrees
+from medphysanalysis.archivage import analyses_enregistrees, mesures_historiques
 from medphysanalysis.correspondance import (
     Assignation,
     bilan,
@@ -310,7 +311,12 @@ def preparer_entrees(
         valeurs[precedent.argument] = ResultatsPrecedents(
             analyses_enregistrees(
                 archive, precedent.precedents.script, precedent.precedents.depuis
+            ),
+            mesures_historiques(
+                archive, precedent.precedents.script, precedent.precedents.depuis
             )
+            if precedent.precedents.historique
+            else (),
         )
     return valeurs
 
@@ -427,6 +433,12 @@ def _dossiers_precedents(archive: Archive, description: DescriptionScript) -> li
             archive, precedent.precedents.script, precedent.precedents.depuis
         ):
             dossiers.append(f"{analyse.page.id}/{analyse.dossier.name}")
+    # Une page historique corrigée change l'empreinte : le suivi est alors recalculé.
+    if any(p.precedents.historique for p in description.precedents):
+        dossiers += [
+            f"{page.id}/historique:{empreinte_page(archive, page)}"
+            for page in pages_historiques(archive)
+        ]
     return dossiers
 
 

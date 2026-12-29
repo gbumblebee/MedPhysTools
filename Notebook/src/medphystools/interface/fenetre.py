@@ -34,10 +34,22 @@ from medphystools.archive import (
     FormatNonPrisEnCharge,
 )
 from medphystools.disque import chemin_affichable
+from medphystools.donnees_historiques import (
+    DonneesHistoriques,
+    HistoriqueInvalide,
+    creer_page_historique,
+    lire_historique,
+)
 from medphystools.export import EstimationExport, estimer_export
 from medphystools.interface import theme
 from medphystools.interface.espace_archive import EspaceArchive
 from medphystools.interface.espace_saisie import EspaceSaisie
+from medphystools.interface.import_historique import (
+    DialogueHistorique,
+    message_refus,
+)
+from medphystools.interface.messages import message_erreur
+from medphystools.interface.pieces import FichierRefuse, refuser_dicom
 from medphystools.interface.preferences import (
     derniere_archive,
     memoriser_derniere_archive,
@@ -249,6 +261,13 @@ class FenetrePrincipale(QMainWindow):
         menu.addAction(self.action_ouvrir)
 
         menu.addSeparator()
+        self.action_historique = QAction("&Importer des données historiques…", self)
+        self.action_historique.setToolTip(
+            "Des mesures antérieures au cahier, depuis un fichier CSV ou Excel."
+        )
+        self.action_historique.triggered.connect(self.demander_import_historique)
+        self.action_historique.setEnabled(False)
+        menu.addAction(self.action_historique)
         self.action_exporter = QAction("&Exporter toute l'archive en PDF…", self)
         self.action_exporter.triggered.connect(self.demander_export_cahier)
         self.action_exporter.setEnabled(False)
@@ -364,6 +383,52 @@ class FenetrePrincipale(QMainWindow):
             return False
         return self.ouvrir_archive(chemin)
 
+    # --- Données historiques ---------------------------------------------------------------
+
+    def _choisir_fichier_historique(self) -> str:
+        chemin, _filtre = QFileDialog.getOpenFileName(
+            self,
+            "Importer des données historiques",
+            "",
+            "Tableaux (*.csv *.txt *.tsv *.xlsx)",
+        )
+        return chemin
+
+    def _decrire_historique(
+        self, donnees: DonneesHistoriques
+    ) -> DialogueHistorique | None:
+        dialogue = DialogueHistorique(self.archive, donnees, self)
+        if dialogue.exec() == QDialog.DialogCode.Accepted:
+            return dialogue
+        return None
+
+    def demander_import_historique(self) -> bool:
+        """Importe des mesures antérieures au cahier dans une nouvelle page, puis la montre."""
+        if self.archive is None:
+            return False
+        chemin = self._choisir_fichier_historique()
+        if not chemin:
+            return False
+        try:
+            refuser_dicom(Path(chemin))
+            donnees = lire_historique(chemin)
+            choix = self._decrire_historique(donnees)
+            if choix is None:
+                return False
+            page = creer_page_historique(
+                self.archive, donnees, choix.auteur(), choix.machine(), choix.titre()
+            )
+        except HistoriqueInvalide as erreur:
+            self.afficher_erreur(message_refus(erreur.erreurs))
+            return False
+        except (FichierRefuse, ValueError, KeyError, OSError) as erreur:
+            self.afficher_erreur(f"Import impossible.\n\n{message_erreur(erreur)}")
+            return False
+        self.espace_archive.page_modifiee(page.id)
+        self._voir_fiche(page.id)
+        self.statusBar().showMessage(f"{donnees.nombre} mesure(s) importée(s)")
+        return True
+
     # --- Export ----------------------------------------------------------------------------
 
     def _choisir_fichier_pdf(self, nom: str) -> str:
@@ -450,6 +515,7 @@ class FenetrePrincipale(QMainWindow):
         self.statusBar().showMessage("Vérification des fichiers de l'archive…")
         self.pile.setCurrentWidget(self.espaces)
         self.action_exporter.setEnabled(True)
+        self.action_historique.setEnabled(False)
         # Une saisie écrit ses fichiers avant son commit : pendant la vérification, elle
         # passerait pour une modification faite hors du logiciel.
         self.espace_saisie.setEnabled(False)
@@ -461,6 +527,7 @@ class FenetrePrincipale(QMainWindow):
     def _archive_verifiee(self) -> None:
         """Les fichiers sont vérifiés : la saisie peut commencer."""
         self.espace_saisie.setEnabled(True)
+        self.action_historique.setEnabled(self.archive is not None)
         if self.archive is not None:
             self.statusBar().showMessage(chemin_affichable(self.archive.racine))
 

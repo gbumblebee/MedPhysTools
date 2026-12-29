@@ -25,6 +25,7 @@ Demo_MedPhysAnalysis/
   archive/                 le cahier, lisible aussi par MedPhysNotebook
     pages/                 les pages et leurs pièces jointes (dont les analyses enregistrées)
     analyses_en_cours/     les calculs pas encore enregistrés (hors Git, effaçable)
+  historique_activimetre.csv   d'anciennes mesures, à importer dans MedPhysNotebook
   analysis_scripts/        la copie des scripts, à modifier librement
 ```
 
@@ -53,6 +54,10 @@ Ensuite :
 - **Analyses enregistrées** (en bas à gauche) : *Relire* affiche les résultats sans
   recalcul ; *Rejouer* relance la copie jointe des scripts et compare les résultats.
   Modifier le script du dossier n'y change rien : c'est la version d'origine qui est rejouée.
+- **Données historiques** : ouvrir le même cahier dans MedPhysNotebook, puis *Fichier >
+  Importer des données historiques…* et choisir `historique_activimetre.csv`. Relancer ensuite le
+  suivi de constance : la carte de la linéarité commence en 2025, avec de vraies limites à 2σ
+  et 3σ.
 - Ouvrir le même cahier dans MedPhysNotebook pour voir les analyses dans l'onglet *Fichiers*
   des pages.
 

@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import numpy as np
 import pandas as pd
 from medphystools.lecture import MesureLue
+from medphystools.unites import convertir, convertir_ecart
 
 from medphysanalysis.environnements import ErreurEnvironnement, executer_dans
 
@@ -92,11 +93,13 @@ class Precedents:
     """Marque une entrée qui relit les résultats déjà enregistrés d'un script, sans recalcul.
 
     `script` est le nom du fichier sans `.py`. `depuis` limite aux mesures de cette date ou
-    plus récentes.
+    plus récentes. `historique` ajoute les mesures antérieures au cahier, importées par
+    MedPhysNotebook dans une page de données historiques : `serie()` les place avec les autres.
     """
 
     script: str
     depuis: date | None = None
+    historique: bool = False
     libelle: str = ""
     aide: str = ""
 
@@ -247,14 +250,33 @@ class AnalyseRelue:
     dossier: Path
 
 
+@dataclass(frozen=True)
+class MesureAncienne:
+    """Une mesure antérieure au cahier, lue dans une page de données historiques."""
+
+    page: str
+    grandeur: str
+    date: datetime
+    valeur: float
+    u: float
+    unite: str
+
+
 class ResultatsPrecedents:
     """Les analyses enregistrées d'un script, de la plus ancienne mesure à la plus récente.
 
-    Pour une même page, seule la dernière analyse enregistrée est gardée.
+    Pour une même page, seule la dernière analyse enregistrée est gardée. `historiques`
+    contient les mesures antérieures au cahier (`Precedents(..., historique=True)`) : elles
+    n'ont pas d'analyse, et n'apparaissent donc que dans `serie()`.
     """
 
-    def __init__(self, analyses: Sequence[AnalyseRelue] = ()) -> None:
+    def __init__(
+        self,
+        analyses: Sequence[AnalyseRelue] = (),
+        historiques: Sequence[MesureAncienne] = (),
+    ) -> None:
         self.analyses = sorted(analyses, key=lambda a: a.page.date_mesure)
+        self.historiques = sorted(historiques, key=lambda m: m.date)
 
     def __iter__(self) -> Iterator[AnalyseRelue]:
         return iter(self.analyses)
@@ -263,7 +285,11 @@ class ResultatsPrecedents:
         return len(self.analyses)
 
     def serie(self, grandeur: str) -> pd.DataFrame:
-        """Une grandeur au fil des mesures : date, page, valeur, u, unité."""
+        """Une grandeur au fil des mesures : date, page, valeur, u, unité, origine.
+
+        `origine` vaut « analyse » ou « historique ». Une mesure historique est convertie
+        dans l'unité des analyses ; une unité incompatible lève une erreur.
+        """
         lignes = [
             {
                 "date": a.page.date_mesure,
@@ -271,11 +297,29 @@ class ResultatsPrecedents:
                 "valeur": a.grandeurs[grandeur].valeur,
                 "u": a.grandeurs[grandeur].u,
                 "unite": a.grandeurs[grandeur].unite,
+                "origine": "analyse",
             }
             for a in self.analyses
             if grandeur in a.grandeurs
         ]
-        return pd.DataFrame(lignes, columns=["date", "page", "valeur", "u", "unite"])
+        anciennes = [m for m in self.historiques if m.grandeur == grandeur]
+        if anciennes:
+            unite = lignes[-1]["unite"] if lignes else anciennes[0].unite
+            lignes += [
+                {
+                    "date": m.date,
+                    "page": m.page,
+                    "valeur": convertir(m.valeur, m.unite, unite),
+                    "u": convertir_ecart(m.u, m.unite, unite),
+                    "unite": unite,
+                    "origine": "historique",
+                }
+                for m in anciennes
+            ]
+            lignes.sort(key=lambda ligne: ligne["date"])
+        return pd.DataFrame(
+            lignes, columns=["date", "page", "valeur", "u", "unite", "origine"]
+        )
 
 
 # --- Types des paramètres interactifs -----------------------------------------------------

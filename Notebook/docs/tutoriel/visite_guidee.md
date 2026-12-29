@@ -37,6 +37,7 @@ La page est validée, puis corrigée : toute nouvelle modification demandera un 
 ## À essayer ensuite
 
 - **PDF…** dans la fiche : exporter la page en cahier PDF.
+- **Fichier > Importer des données historiques…** : reprendre les mesures d'un ancien tableur (`date;grandeur;valeur;u;unite;commentaire`). Un fichier d'exemple est dans `Analysis/exemples/historique_activimetre.csv`.
 - **Nouvelle page…** dans l'espace Saisie : partir du gabarit `visite@1`, enregistré dans le cahier.
 - Lire la même archive depuis Python, avec le [tutoriel Jupyter](lire_une_archive.ipynb).
 - Écrire un rapport LaTeX avec les valeurs exportées : voir [rapport_latex.md](rapport_latex.md).

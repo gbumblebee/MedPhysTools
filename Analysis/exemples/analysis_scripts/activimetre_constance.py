@@ -2,7 +2,8 @@
 
 Méthode : l'activité de référence relevée à chaque contrôle est comparée à la première, ou
 à la moyenne de toutes. Les résultats déjà enregistrés de l'analyse de linéarité sont
-relus sans recalcul, pour suivre l'écart de linéarité au fil des contrôles.
+relus sans recalcul, pour suivre l'écart de linéarité au fil des contrôles, avec les mesures
+antérieures au cahier si elles ont été importées (MedPhysNotebook, menu Fichier).
 
 Ce script d'exemple montre : une entrée lue dans chaque page choisie (`ParPage`), les
 résultats d'analyses déjà enregistrées (`Precedents`), un graphe temporel avec tolérances,
@@ -35,7 +36,7 @@ from medphysanalysis.script import (
 from medphysanalysis.suivi import carte_de_controle
 
 TITRE = "Activimètre — suivi de constance"
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 AUTEUR = "G. Démo"
 # Rangement dans la liste des scripts (dossiers séparés par /).
 CATEGORIE = "Médecine nucléaire/Activimètre"
@@ -51,7 +52,9 @@ def analyser(
     linearite: Annotated[
         ResultatsPrecedents,
         Precedents(
-            "activimetre_linearite", libelle="Analyses de linéarité enregistrées"
+            "activimetre_linearite",
+            historique=True,
+            libelle="Analyses de linéarité enregistrées",
         ),
     ],
     reference: Annotated[
@@ -141,21 +144,18 @@ def analyser(
     avertissements = list(carte.avertissements)
     serie_linearite = linearite.serie("ecart_max")
     if len(serie_linearite):
-        debut = serie_linearite["date"].iloc[0]
-        graphes["linearite"] = Graphe(
-            x=Serie(
-                "jours",
-                [(d - debut).total_seconds() / 86400 for d in serie_linearite["date"]],
-                "d",
-            ),
-            y=Serie(
-                "écart de linéarité max",
-                serie_linearite["valeur"],
-                "%",
-                serie_linearite["u"],
-            ),
+        carte_linearite = carte_de_controle(
+            serie_linearite["date"],
+            serie_linearite["valeur"],
+            serie_linearite["u"],
+            nom="écart de linéarité max",
+            unite="%",
+            reference=debut_reference,
+            nombre_reference=nombre_reference,
             titre="Linéarité enregistrée à chaque contrôle (relue, sans recalcul)",
         )
+        graphes["linearite"] = carte_linearite.graphe
+        avertissements += carte_linearite.avertissements
     else:
         avertissements.append(
             "Aucune analyse de linéarité enregistrée : enregistrer d'abord "

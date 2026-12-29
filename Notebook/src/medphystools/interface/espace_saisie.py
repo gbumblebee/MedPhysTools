@@ -113,7 +113,7 @@ def _creer_champ_date() -> QDateTimeEdit:
     return champ
 
 
-def _remplir_liste_machines(
+def remplir_liste_machines(
     liste: QComboBox, archive: Archive, machine: str | None
 ) -> None:
     """Propose les machines de l'archive et sélectionne celle de la page."""
@@ -134,7 +134,7 @@ def bouton_logo(logo: str, bulle: str) -> QToolButton:
     return bouton
 
 
-def _creer_liste_machines() -> QComboBox:
+def creer_liste_machines() -> QComboBox:
     liste = QComboBox()
     liste.setEditable(True)
     liste.lineEdit().setPlaceholderText(
@@ -167,8 +167,8 @@ class DialogueNouvellePage(QDialog):
         self.champ_date = _creer_champ_date()
         self.champ_date.setDateTime(QDateTime.currentDateTime())
         self.champ_auteur = QLineEdit(archive.configuration.responsable)
-        self.champ_machine = _creer_liste_machines()
-        _remplir_liste_machines(self.champ_machine, archive, None)
+        self.champ_machine = creer_liste_machines()
+        remplir_liste_machines(self.champ_machine, archive, None)
         self.champ_tags = QLineEdit()
         self.champ_tags.setPlaceholderText("activimetre, Tc99m")
         self.archive = archive
@@ -437,7 +437,7 @@ class EspaceSaisie(QWidget):
         self.bouton_maintenant.clicked.connect(
             lambda: self.champ_date.setDateTime(QDateTime.currentDateTime())
         )
-        self.champ_machine = _creer_liste_machines()
+        self.champ_machine = creer_liste_machines()
         ligne_date = QHBoxLayout()
         ligne_date.addWidget(self.champ_date, stretch=1)
         ligne_date.addWidget(self.bouton_maintenant)
@@ -693,7 +693,7 @@ class EspaceSaisie(QWidget):
         self.champ_tags.setText(", ".join(page.tags))
         self.champ_date.setDateTime(_en_qdatetime(page.date_mesure))
 
-        _remplir_liste_machines(self.champ_machine, self.archive, page.machine)
+        remplir_liste_machines(self.champ_machine, self.archive, page.machine)
 
         while self.onglets.count():
             editeur = self.onglets.widget(0)

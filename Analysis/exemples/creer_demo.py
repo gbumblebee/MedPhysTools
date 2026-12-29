@@ -46,6 +46,7 @@ from pydicom.uid import CTImageStorage, ExplicitVRLittleEndian, generate_uid
 
 PARIS = timezone(timedelta(hours=1))
 SCRIPTS = Path(__file__).parent / "analysis_scripts"
+HISTORIQUE = Path(__file__).parent / "historique_activimetre.csv"
 MACHINE_ACTIVIMETRE = "chu-demo.medecine-nucleaire.activimetre.fictif-a1.0001"
 MACHINE_SCANNER = "chu-demo.radiologie.scanner.fictif-ct.0002"
 MACHINE_LINAC = "chu-demo.radiotherapie.accelerateur.fictif-l1.0003"
@@ -622,6 +623,8 @@ def creer_demo(
 
     scripts = destination / "analysis_scripts"
     shutil.copytree(SCRIPTS, scripts, ignore=shutil.ignore_patterns("__pycache__"))
+    # À importer à la main : MedPhysNotebook, Fichier > Importer des données historiques.
+    shutil.copyfile(HISTORIQUE, destination / HISTORIQUE.name)
     if analyses:
         _enregistrer_linearites(
             archive, scripts, [premiere, deuxieme, troisieme], rapports

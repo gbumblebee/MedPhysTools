@@ -241,13 +241,32 @@ autre script, sans le relancer :
 ```python
 linearite: Annotated[ResultatsPrecedents, Precedents("activimetre_linearite")]
 ...
-df = linearite.serie("ecart_max")   # colonnes : date, page, valeur, u, unite
+df = linearite.serie("ecart_max")   # colonnes : date, page, valeur, u, unite, origine
 for analyse in linearite:           # AnalyseRelue : page, version, grandeurs, tableaux
     ...
 ```
 
 Seule la dernière analyse enregistrée de chaque page compte. L'option `depuis=` limite la
 recherche aux pages mesurées après une date.
+
+**Mesures antérieures au cahier.** Un ancien tableur s'importe dans MedPhysNotebook par
+*Fichier > Importer des données historiques…*, une ligne par mesure :
+
+```
+date;grandeur;valeur;u;unite;commentaire
+15/01/2025;activimetre_linearite.ecart_max;1,8;0,4;%;ancien tableur
+```
+
+`grandeur` est la clé du résultat (`ecart_max`), précédée du nom du script si plusieurs
+scripts ont la même clé ; `u` est l'incertitude-type (k = 1). Le script les demande ensuite :
+
+```python
+linearite: Annotated[ResultatsPrecedents, Precedents("activimetre_linearite", historique=True)]
+```
+
+`serie()` les place avec les analyses, dans l'ordre des dates ; `origine` vaut « historique »
+ou « analyse ». Le fichier doit s'arrêter là où le cahier commence : une mesure présente des
+deux côtés compterait deux fois.
 
 ### Suivre une grandeur : `carte_de_controle(...)`
 

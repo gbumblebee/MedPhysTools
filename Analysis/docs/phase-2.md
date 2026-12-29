@@ -7,6 +7,9 @@ sans écran) ; étape 12 : guide écrit (`docs/guide-scripts.md`), premier CQ r�
 (`tests/test_environnements.py`) ; environnement `hazen` d'exemple dans le dossier des scripts,
 vérifié sur une mesure de SNR par soustraction.**
 
+**2026-12-29 : étape 16 (données historiques) codée et testée (`Notebook/tests/test_donnees_historiques.py`,
+`tests/test_historique.py`).**
+
 **2026-12-29 : étape 15 (carte de contrôle) codée et testée (`tests/test_suivi.py`).**
 
 **2026-12-29 : chargement des scripts accéléré (chemins des modules résolus une seule fois, dossiers
@@ -159,3 +162,9 @@ Référence : [cahier des charges de MedPhysAnalysis](cahier-des-charges.md).
 **Contenu :** cahier des charges, section 6. `carte_de_controle()` dans `suivi.py` (sans Qt) : centre et σ des n premières mesures à partir d'une date de référence, limites à 2σ (orange) et 3σ (rouge), tolérance réglementaire distincte, exclusions, avertissements. Couleur facultative des repères (`Repere.couleur`), dans l'interface et dans le rapport. L'exemple `activimetre_constance` s'en sert.
 
 **Validée quand :** le centre, σ et les statuts sont ceux d'un calcul fait à la main ; un point exclu ne compte plus dans la référence ; une référence insuffisante est signalée ; les couleurs se retrouvent après enregistrement et dans le rapport.
+
+### 16. Données historiques (ajoutée le 2026-12-29)
+
+**Contenu :** côté Notebook, `donnees_historiques.py` (sans Qt) et *Fichier > Importer des données historiques…* : lecture vérifiée d'un CSV ou d'un classeur Excel, aperçu, création d'une page avec un tableau par grandeur et le fichier joint. Côté Analysis, `Precedents(..., historique=True)` : `serie()` réunit ces mesures et les analyses enregistrées.
+
+**Validée quand :** un fichier correct redonne exactement ses valeurs ; un fichier faux n'écrit rien et liste toutes ses erreurs ; une mesure ne peut pas être importée deux fois ; un suivi mêle anciennes mesures et analyses dans l'ordre des dates, et se recalcule si une ancienne valeur est corrigée.
