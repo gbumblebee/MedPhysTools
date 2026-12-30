@@ -122,9 +122,8 @@ def juger(
 
 
 def tolerance_verifiee(suivie: CarteSuivie) -> bool:
-    """Vrai si la carte a une tolérance et une valeur autour de laquelle la placer."""
-    carte = suivie.carte
-    return carte.tolerance is not None and carte.cible == carte.cible  # pas NaN
+    """Vrai si la carte a une tolérance, et de quoi la placer."""
+    return suivie.carte.bornes != (None, None)
 
 
 def etat_des_grandeurs(

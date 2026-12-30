@@ -16,6 +16,8 @@ from medphyssuivi.etat import Niveau
 from medphyssuivi.extraits import CacheExtraits
 from medphyssuivi.interface import preferences, tableau_de_bord
 from medphyssuivi.interface.dialogues_reglages import (
+    BORNES,
+    RELATIVE,
     DialogueDecision,
     DialogueGrandeurs,
     DialogueReglages,
@@ -426,3 +428,63 @@ def test_un_notebook_qui_ne_demarre_pas_est_signale(tableau, monkeypatch, qtbot)
     tableau.ouvrir_cahier("page")
     qtbot.waitUntil(lambda: bool(tableau.erreurs), timeout=20000)
     assert "panne" in tableau.erreurs[0]
+
+
+# --- Façons d'écrire la tolérance --------------------------------------------------------------
+
+
+def dialogue_reglages(tableau, qtbot, **champs):
+    carte = tableau.cartes[NOM]
+    reglages = replace(tableau.lecture.series.reglages_de(NOM), **champs)
+    dialogue = DialogueReglages(carte.serie, reglages, carte.suivie)
+    qtbot.addWidget(dialogue)
+    dialogue.champ_auteur.setText("Bob")
+    return dialogue
+
+
+def test_regler_des_bornes(tableau, cahier, qtbot):
+    def remplir(dialogue):
+        dialogue.champ_tolerance.setText("3")  # abandonné en changeant de façon
+        dialogue.choix_tolerance.setCurrentIndex(BORNES)
+        dialogue.champ_minimum.setText("9,5")
+        dialogue.champ_maximum.setText("10,5")
+
+    repondre(tableau, remplir)
+    tableau.demander_reglages(NOM)
+    attendre(qtbot, tableau)
+    assert tableau.erreurs == []
+    reglages = lire_series(cahier).reglages_de(NOM)
+    assert (reglages.minimum, reglages.maximum) == (9.5, 10.5)
+    assert reglages.tolerance is None
+    assert tableau.cartes[NOM].niveau is Niveau.HORS_TOLERANCE
+
+
+@pytest.mark.parametrize(
+    "champs",
+    [
+        {"tolerance": 2.0, "cible": 10.0},
+        {"tolerance": 5.0, "relative": True},
+        {"minimum": 9.0},
+        {},
+    ],
+)
+def test_le_dialogue_rouvre_la_tolerance_enregistree(tableau, qtbot, champs):
+    dialogue = dialogue_reglages(tableau, qtbot, **champs)
+    assert dialogue.manque() == ""
+    assert dialogue.reglages() == dialogue._reglages
+    bornes = dialogue.choix_tolerance.currentIndex() == BORNES
+    assert bornes is ("minimum" in champs)
+    assert dialogue.formulaire.isRowVisible(dialogue.champ_minimum) is bornes
+    assert dialogue.formulaire.isRowVisible(dialogue.champ_tolerance) is not bornes
+
+
+def test_les_tolerances_incoherentes_sont_expliquees(tableau, qtbot):
+    dialogue = dialogue_reglages(tableau, qtbot)
+    dialogue.choix_tolerance.setCurrentIndex(BORNES)
+    dialogue.champ_minimum.setText("5")
+    dialogue.champ_maximum.setText("4")
+    assert "inférieur" in dialogue.message.text()
+    dialogue.choix_tolerance.setCurrentIndex(RELATIVE)
+    dialogue.champ_tolerance.setText("5")
+    dialogue.champ_cible.setText("0")
+    assert "zéro" in dialogue.message.text()

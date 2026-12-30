@@ -177,10 +177,9 @@ def _limites(suivie: CarteSuivie) -> list[tuple[str, float, Niveau | None]]:
         for n, niveau in ((2, Niveau.ALERTE), (3, Niveau.ACTION)):
             limites.append((f"+{n}σ", carte.centre + n * carte.sigma, niveau))
             limites.append((f"−{n}σ", carte.centre - n * carte.sigma, niveau))
-    if carte.tolerance is not None and math.isfinite(carte.cible):
-        for signe in (1, -1):
-            valeur = carte.cible + signe * carte.tolerance
-            limites.append(("tolérance", valeur, Niveau.HORS_TOLERANCE))
+    for borne in reversed(carte.bornes):
+        if borne is not None:
+            limites.append(("tolérance", borne, Niveau.HORS_TOLERANCE))
     return limites
 
 
@@ -212,7 +211,7 @@ def _nommer_limites(
         if nom == "tolérance":
             # Au-delà de la ligne, dans le graphe : la marge est celle des σ, et les deux
             # limites peuvent être confondues.
-            sens = 1 if valeur >= suivie.carte.cible else -1
+            sens = 1 if valeur == suivie.carte.bornes[1] else -1
             position = (4 if a_gauche else -4, 3 * sens)
             alignement = {
                 "ha": "left" if a_gauche else "right",

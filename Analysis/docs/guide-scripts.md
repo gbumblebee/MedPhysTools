@@ -289,6 +289,10 @@ return Resultats(
 )
 ```
 
+La tolérance s'écrit aussi en pourcentage de la cible (`tolerance=5, tolerance_relative=True,
+cible=200` : de 190 à 210) ou par des bornes, à la place de `tolerance` (`minimum=190,
+maximum=210`, ou une seule des deux). `carte.bornes` donne les valeurs admises.
+
 Au-delà de 2σ, le point est une alerte (cercle orange) ; au-delà de 3σ, une action (cercle
 rouge). Un point seulement hors tolérance est cerclé de violet. `carte.dernier_statut` donne
 l'état de la dernière mesure. Après un étalonnage ou une réparation, avancer `reference`.

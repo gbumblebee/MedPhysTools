@@ -170,3 +170,55 @@ def test_le_depart_distingue_deux_mesures_du_meme_jour():
         carte_de_controle(dates, valeurs, depart=1, reference="01/01/2026")
     with pytest.raises(ValueError):
         carte_de_controle(dates, valeurs, depart=4)
+
+
+def test_une_tolerance_relative_est_un_pourcentage_de_la_cible():
+    c = carte(
+        [*REFERENCE, 189.0, 191.0], tolerance=5, tolerance_relative=True, cible=200
+    )
+    assert (c.tolerance, c.bornes) == (10.0, (190.0, 210.0))
+    assert list(c.tableau["hors_tolerance"][-2:]) == [True, False]
+    # Sans cible, un pourcentage du centre (10) ; une valeur négative ne change pas le sens.
+    assert carte(REFERENCE, tolerance=5, tolerance_relative=True).bornes == (9.5, 10.5)
+    negative = carte(REFERENCE, tolerance=5, tolerance_relative=True, cible=-200)
+    assert negative.bornes == (-210.0, -190.0)
+
+
+def test_un_pourcentage_d_un_centre_nul_n_est_pas_verifie():
+    c = carte([-1.0, 0.0, 1.0, -1.0, 1.0], tolerance=5, tolerance_relative=True)
+    assert c.bornes == (None, None)
+    assert not c.tableau["hors_tolerance"].any()
+    assert "centre nul" in c.avertissements[-1]
+
+
+@pytest.mark.parametrize(
+    ("bornes", "attendu"),
+    [
+        ({"minimum": 9.5, "maximum": 11.0}, [True, False, False, True]),
+        ({"minimum": 10.0}, [True, False, False, False]),
+        ({"maximum": 11.0}, [False, False, False, True]),
+    ],
+)
+def test_des_bornes_se_verifient_sans_reference(bornes, attendu):
+    """Une limite atteinte exactement est admise ; aucun centre n'est nécessaire."""
+    c = carte([9.0, 10.0, 11.0, 12.0], reference=date(2030, 1, 1), **bornes)
+    assert np.isnan(c.centre)
+    assert list(c.tableau["hors_tolerance"]) == attendu
+    assert c.grandeurs()["carte_hors_tolerance"].valeur == sum(attendu)
+    reperes = [r.y for r in c.graphe.reperes if r.nom == "tolérance"]
+    assert sorted(reperes) == sorted(bornes.values())
+
+
+@pytest.mark.parametrize(
+    ("champs", "message"),
+    [
+        ({"tolerance": 1, "minimum": 1}, "pas les deux"),
+        ({"minimum": 2, "maximum": 2}, "inférieur"),
+        ({"minimum": float("nan")}, "nombre"),
+        ({"tolerance": 5, "tolerance_relative": True, "cible": 0}, "nulle"),
+        ({"tolerance_relative": True}, "relative"),
+    ],
+)
+def test_une_tolerance_incoherente_est_refusee(champs, message):
+    with pytest.raises(ValueError, match=message):
+        carte(REFERENCE, **champs)

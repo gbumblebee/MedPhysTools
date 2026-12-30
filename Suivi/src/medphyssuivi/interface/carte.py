@@ -91,7 +91,9 @@ class VueCarte(QWidget):
         self.etat = QLabel()
         self.montrer_niveau(self.niveau)
         self.bouton_reglages = QPushButton("Réglages…")
-        self.bouton_reglages.setToolTip("Référence, tolérance et valeur cible.")
+        self.bouton_reglages.setToolTip(
+            "Référence et tolérance : écart absolu, relatif, ou bornes."
+        )
         self.bouton_reglages.clicked.connect(
             lambda: self.reglages_demandes.emit(serie.nom)
         )

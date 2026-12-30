@@ -5,7 +5,7 @@ Une carte de contrôle répond à deux questions différentes, jamais mélangée
 - la grandeur a-t-elle **changé** ? Le centre et l'écart-type σ des premières mesures, à
   partir d'un point de référence, donnent les limites à 2σ (alerte) et 3σ (action) ;
 - la grandeur est-elle **conforme** ? Une tolérance réglementaire, autour d'une valeur
-  cible, ne dépend pas des mesures.
+  cible ou entre deux bornes, ne dépend pas des mesures.
 
 Ce module ne dépend ni de Qt ni de l'archive.
 """
@@ -25,6 +25,9 @@ ORANGE = "#e08e00"
 ROUGE = "#c0392b"
 VIOLET = "#7b4fa0"
 
+# La plus petite et la plus grande valeur admises ; None : pas de limite de ce côté.
+Bornes = tuple[float | None, float | None]
+
 # En dessous, un écart-type n'a pas de sens : aucune limite n'est tracée.
 MINIMUM_REFERENCE = 3
 
@@ -42,6 +45,10 @@ class CarteDeControle:
 
     `centre` et `sigma` valent NaN si la référence est insuffisante. `tableau` a une ligne
     par mesure reçue, dans le même ordre, points exclus compris.
+
+    `tolerance` est l'écart admis dans l'unité des valeurs, même s'il a été donné en %. `bornes`
+    donne les valeurs admises, limites comprises ; None du côté où il n'y a pas de limite, et
+    des deux côtés si la tolérance est absente ou ne peut pas être vérifiée.
     """
 
     centre: float
@@ -53,6 +60,7 @@ class CarteDeControle:
     tableau: pd.DataFrame
     graphe: Graphe
     avertissements: list[str] = field(default_factory=list)
+    bornes: Bornes = (None, None)
 
     @property
     def dernier_statut(self) -> str:
@@ -82,7 +90,7 @@ class CarteDeControle:
             valeurs["sigma"] = Grandeur(
                 self.sigma, 0.0, self.unite, "Écart-type σ de la référence"
             )
-        if self.tolerance is not None:
+        if self.tolerance is not None or self.bornes != (None, None):
             valeurs["hors_tolerance"] = Grandeur(
                 int(self.tableau["hors_tolerance"].sum()),
                 libelle="Points hors tolérance",
@@ -118,6 +126,9 @@ def carte_de_controle(  # noqa: PLR0913 - chaque réglage est nommé
     exclusion: str = "",
     titre: str = "",
     depart: int | None = None,
+    tolerance_relative: bool = False,
+    minimum: float | None = None,
+    maximum: float | None = None,
 ) -> CarteDeControle:
     """Compare chaque mesure au centre et à l'écart-type d'une période de référence.
 
@@ -132,6 +143,9 @@ def carte_de_controle(  # noqa: PLR0913 - chaque réglage est nommé
       absentes ne comptent pas : la mesure suivante prend leur place.
     - `tolerance` : écart maximal admis autour de `cible`, dans l'unité des valeurs. Sans
       `cible`, la tolérance est prise autour du centre.
+    - `tolerance_relative` : `tolerance` est alors un pourcentage de `cible`, ou du centre.
+    - `minimum`, `maximum` : à la place de `tolerance`, les valeurs admises, limites
+      comprises. Une seule des deux suffit.
     - `exclus`, `exclusion` : comme dans `Graphe` ; les points exclus restent tracés.
 
     Les mesures antérieures à la référence restent tracées mais ne sont pas jugées à 2σ et 3σ.
@@ -139,7 +153,8 @@ def carte_de_controle(  # noqa: PLR0913 - chaque réglage est nommé
     dates = list(dates)
     y = np.asarray(list(valeurs), dtype=float)
     exclus = exclus or Exclusion()
-    _verifier(dates, y, u, nombre_reference, tolerance, exclus)
+    _verifier(dates, y, u, nombre_reference, exclus)
+    _verifier_tolerance(tolerance, tolerance_relative, cible, minimum, maximum)
     if depart is not None and reference is not None:
         raise ValueError("Donner `reference` ou `depart`, pas les deux.")
     if depart is not None and not 0 <= depart < max(len(y), 1):
@@ -181,14 +196,27 @@ def carte_de_controle(  # noqa: PLR0913 - chaque réglage est nommé
         else:
             statuts.append(CONFORME)
     hors_tolerance = np.zeros(len(y), dtype=bool)
+    bornes: Bornes = (minimum, maximum)
     if tolerance is not None:
-        if np.isfinite(cible):
-            hors_tolerance = compte & (np.abs(y - cible) > tolerance)
-        else:
+        if tolerance_relative:
+            tolerance = tolerance / 100 * abs(cible)
+        if not np.isfinite(cible):
             avertissements.append(
                 f"« {nom} » : tolérance non vérifiée, faute de centre de référence. "
                 "Donner une valeur cible."
             )
+        elif tolerance == 0:
+            avertissements.append(
+                f"« {nom} » : tolérance non vérifiée, un pourcentage d'un centre nul n'a pas "
+                "de sens. Donner un écart absolu ou des bornes."
+            )
+        else:
+            hors_tolerance = compte & (np.abs(y - cible) > tolerance)
+            bornes = (cible - tolerance, cible + tolerance)
+    if minimum is not None:
+        hors_tolerance |= compte & (y < minimum)
+    if maximum is not None:
+        hors_tolerance |= compte & (y > maximum)
 
     jours = np.array([(d - dates[0]).total_seconds() / 86400 for d in dates])
     tableau = pd.DataFrame(
@@ -209,7 +237,7 @@ def carte_de_controle(  # noqa: PLR0913 - chaque réglage est nommé
         y=Serie(nom, y, unite, u),
         titre=titre or f"Carte de contrôle : {nom}",
         reperes=[
-            *_limites(centre, sigma, cible, tolerance),
+            *_limites(centre, sigma, bornes),
             *(
                 Repere("", float(y[i]), float(jours[i]), couleur)
                 for i in numeros
@@ -229,6 +257,7 @@ def carte_de_controle(  # noqa: PLR0913 - chaque réglage est nommé
         tableau=tableau,
         graphe=graphe,
         avertissements=avertissements,
+        bornes=bornes,
     )
 
 
@@ -247,7 +276,6 @@ def _verifier(
     y: np.ndarray,
     u: Sequence[float] | None,
     nombre_reference: int,
-    tolerance: float | None,
     exclus: Exclusion,
 ) -> None:
     if len(dates) != len(y) or (u is not None and len(u) != len(y)):
@@ -259,10 +287,33 @@ def _verifier(
             f"La référence demande au moins {MINIMUM_REFERENCE} mesures, "
             f"pas {nombre_reference}."
         )
-    if tolerance is not None and not tolerance > 0:
-        raise ValueError("La tolérance doit être positive.")
     if any(not 0 <= ligne < len(y) for ligne in exclus.lignes):
         raise ValueError("Un point exclu ne correspond à aucune mesure.")
+
+
+def _verifier_tolerance(
+    tolerance: float | None,
+    relative: bool,
+    cible: float | None,
+    minimum: float | None,
+    maximum: float | None,
+) -> None:
+    if tolerance is not None and not tolerance > 0:
+        raise ValueError("La tolérance doit être positive.")
+    if relative and tolerance is None:
+        raise ValueError("Une tolérance relative demande `tolerance`, en %.")
+    if relative and cible == 0:
+        raise ValueError(
+            "Un pourcentage d'une valeur cible nulle n'a pas de sens : donner un écart "
+            "absolu ou des bornes."
+        )
+    bornes = [b for b in (minimum, maximum) if b is not None]
+    if bornes and tolerance is not None:
+        raise ValueError("Donner `tolerance` ou des bornes, pas les deux.")
+    if not all(np.isfinite(b) for b in bornes):
+        raise ValueError("Une borne de tolérance doit être un nombre.")
+    if minimum is not None and maximum is not None and not minimum < maximum:
+        raise ValueError("Le minimum doit être inférieur au maximum.")
 
 
 def _reference(
@@ -301,9 +352,7 @@ def _reference(
     return centre, sigma, []
 
 
-def _limites(
-    centre: float, sigma: float, cible: float, tolerance: float | None
-) -> list[Repere]:
+def _limites(centre: float, sigma: float, bornes: Bornes) -> list[Repere]:
     reperes = []
     if np.isfinite(centre):
         reperes.append(Repere("centre", centre))
@@ -311,9 +360,9 @@ def _limites(
         for k, couleur in ((2, ORANGE), (3, ROUGE)):
             reperes.append(Repere(f"+{k}σ", centre + k * sigma, couleur=couleur))
             reperes.append(Repere(f"−{k}σ", centre - k * sigma, couleur=couleur))
-    if tolerance is not None and np.isfinite(cible):
-        reperes.append(Repere("tolérance", cible + tolerance, couleur=VIOLET))
-        reperes.append(Repere("tolérance", cible - tolerance, couleur=VIOLET))
+    for borne in reversed(bornes):
+        if borne is not None:
+            reperes.append(Repere("tolérance", borne, couleur=VIOLET))
     return reperes
 
 

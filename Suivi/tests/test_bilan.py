@@ -422,3 +422,24 @@ def test_le_csv_se_reimporte(suivi, sans_latex):
 def test_modules_sans_qt():
     for module in (bilan_enregistrement, bilan_latex):
         assert "PySide6" not in Path(module.__file__).read_text("utf-8")
+
+
+@pytest.mark.parametrize(
+    ("champs", "tableau", "detail"),
+    [
+        (
+            {"tolerance": 5.0, "relative": True, "cible": 10.0},
+            "10 ± 0,5",
+            "10 ± 0,5 MBq, soit 5 % de la valeur cible (NF 1 & 2).",
+        ),
+        ({"minimum": 9.0, "maximum": 11.0}, "9 à 11", "9 à 11 MBq (NF 1 & 2)."),
+        ({"maximum": 11.0}, "≤ 11", "≤ 11 MBq (NF 1 & 2)."),
+    ],
+)
+def test_le_bilan_ecrit_chaque_forme_de_tolerance(suivi, champs, tableau, detail):
+    from medphyssuivi.bilan_latex import _reglages, _tolerance
+
+    afficher(suivi, **({"tolerance": None, "cible": None} | champs))
+    grandeur = next(g for g in section_de(suivi).grandeurs if g.serie.nom == "lin.a")
+    assert _tolerance(grandeur) == tableau
+    assert f"Tolérance : {detail}" in _reglages(grandeur)

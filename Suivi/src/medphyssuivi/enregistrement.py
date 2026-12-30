@@ -35,6 +35,33 @@ class ReglagesModifiesAilleurs(ValueError):
     """Un autre PC a enregistré une décision pour cette grandeur entre-temps."""
 
 
+def _tolerance(reglages: Reglages) -> tuple[object, ...]:
+    r = reglages
+    return r.tolerance, r.relative, r.cible, r.minimum, r.maximum, r.source
+
+
+def _decrire_tolerance(r: Reglages) -> str:
+    """La tolérance en clair, telle qu'elle a été choisie."""
+    if not r.a_tolerance:
+        return "sans tolérance"
+    source = f" ({r.source})" if r.source else ""
+    unite = "" if r.unite in ("", "1") else f" {r.unite}"
+    if r.tolerance is None:
+        bornes = [
+            f"{nom} {borne:g}{unite}"
+            for nom, borne in (("minimum", r.minimum), ("maximum", r.maximum))
+            if borne is not None
+        ]
+        return f"tolérance : {', '.join(bornes)}{source}"
+    if r.relative:
+        autour = (
+            "du centre" if r.cible is None else f"de la valeur cible {r.cible:g}{unite}"
+        )
+        return f"tolérance relative de {r.tolerance:g} % {autour}{source}"
+    autour = "du centre" if r.cible is None else f"de {r.cible:g}"
+    return f"tolérance de {r.tolerance:g}{unite} autour {autour}{source}"
+
+
 def decrire_changement(avant: Reglages, apres: Reglages) -> list[str]:
     """Dit en clair ce qui change entre deux réglages, dans la même unité."""
     changements = []
@@ -52,19 +79,8 @@ def decrire_changement(avant: Reglages, apres: Reglages) -> list[str]:
         changements.append(
             f"référence commençant {debut}, sur {apres.nombre_reference} mesures"
         )
-    if (avant.tolerance, avant.cible, avant.source) != (
-        apres.tolerance,
-        apres.cible,
-        apres.source,
-    ):
-        if apres.tolerance is None:
-            changements.append("sans tolérance")
-        else:
-            autour = "du centre" if apres.cible is None else f"de {apres.cible:g}"
-            source = f" ({apres.source})" if apres.source else ""
-            changements.append(
-                f"tolérance de {apres.tolerance:g} {apres.unite} autour {autour}{source}"
-            )
+    if _tolerance(avant) != _tolerance(apres):
+        changements.append(_decrire_tolerance(apres))
     for exclu in apres.exclus:
         if exclu not in avant.exclus:
             changements.append(

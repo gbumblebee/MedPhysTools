@@ -135,3 +135,14 @@ def test_une_panne_imprevue_reste_celle_d_une_machine(demo, monkeypatch):
     lu = lire_etat(lire_registre(demo), ACTIVIMETRE)
     assert not lu.accessible
     assert "disque en feu" in lu.probleme
+
+
+def test_des_bornes_suffisent_a_juger(cahier, controler):
+    controler(0, 10.0)
+    for bornes, attendu in (
+        ({"minimum": 9.0, "maximum": 11.0}, Niveau.CONFORME),
+        ({"minimum": 10.5, "maximum": None}, Niveau.HORS_TOLERANCE),
+    ):
+        afficher(cahier, **bornes)
+        ((etat,), _) = etat_des_grandeurs(lire_series(cahier))
+        assert etat.niveau is attendu

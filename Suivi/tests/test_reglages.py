@@ -16,7 +16,7 @@ from medphyssuivi.enregistrement import (
     enregistrer_reglages,
 )
 from medphyssuivi.extraits import CacheExtraits
-from medphyssuivi.reglages import Reglages
+from medphyssuivi.reglages import Reglages, dans_l_unite, vers_json
 from medphyssuivi.series import lire_series
 
 NOM = "lin.a"
@@ -388,3 +388,54 @@ def test_une_reference_recalculee_laisse_une_trace(cahier, suivi, controler):
     assert "tolérance" in decision.motif
     assert "centre et σ recalculés" in decision.motif
     assert lire_series(cahier).carte(NOM).avertissements == ()
+
+
+# --- Tolérance relative et bornes ---------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("champs", "bornes", "motif"),
+    [
+        (
+            {"tolerance": 5.0, "relative": True, "cible": 10.0, "source": "norme"},
+            (9.5, 10.5),
+            "tolérance relative de 5 % de la valeur cible 10 MBq (norme)",
+        ),
+        (
+            {"minimum": 9.0, "maximum": 12.0},
+            (9.0, 12.0),
+            "tolérance : minimum 9 MBq, maximum 12 MBq",
+        ),
+        ({"maximum": 12.0}, (None, 12.0), "tolérance : maximum 12 MBq"),
+    ],
+)
+@pytest.mark.parametrize("avec_cache", [False, True])
+def test_tolerance_relative_et_bornes_se_relisent(  # noqa: PLR0913
+    cahier, suivi, tmp_path, champs, bornes, motif, avec_cache
+):
+    cache = CacheExtraits(tmp_path / "cache") if avec_cache else None
+    decision = decider(cahier, lambda r, _p: replace(r, **champs), cache=cache)
+    assert motif in decision.motif
+    for _ in range(2):
+        machine = lire_series(cahier, cache, rapide=True)
+        assert machine.en_vigueur(NOM) == decision
+        assert machine.carte(NOM).carte.bornes == pytest.approx(bornes)
+
+
+def test_le_format_ne_change_que_si_c_est_necessaire(cahier, suivi):
+    """Une version antérieure relit les décisions qui n'utilisent pas les nouveautés."""
+    simple = decider(cahier, lambda r, _p: replace(r, tolerance=1.0))
+    assert vers_json(simple)["format"] == 1
+    assert "minimum" not in vers_json(simple)
+    bornee = decider(cahier, lambda r, _p: replace(r, tolerance=None, minimum=0.0))
+    assert vers_json(bornee)["format"] == 2
+
+
+def test_tolerance_relative_et_bornes_suivent_l_unite():
+    relative = Reglages("MBq", tolerance=5.0, relative=True, cible=10.0)
+    convertie = dans_l_unite(relative, "GBq")
+    assert (convertie.tolerance, convertie.cible) == (5.0, pytest.approx(0.01))
+    bornes = dans_l_unite(Reglages("degC", minimum=20.0, maximum=25.0), "K")
+    assert (bornes.minimum, bornes.maximum) == pytest.approx((293.15, 298.15))
+    with pytest.raises(ValueError, match="ne se convertit pas"):
+        dans_l_unite(Reglages("degC", tolerance=5.0, relative=True), "K")

@@ -37,7 +37,7 @@ from medphyssuivi.reglages import (
 from medphyssuivi.reglages import depuis_json as reglages_depuis_json
 from medphyssuivi.reglages import vers_json as reglages_vers_json
 
-FORMAT_CACHE = 2
+FORMAT_CACHE = 3
 _FICHIERS_LUS = ("analyse.json", "resultats.json")
 # Sur un partage réseau, ouvrir un fichier est surtout de l'attente : on en ouvre plusieurs
 # à la fois.

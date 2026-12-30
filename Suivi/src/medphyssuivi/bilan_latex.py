@@ -237,9 +237,17 @@ def _unite(grandeur: GrandeurDuBilan) -> str:
 
 
 def _tolerance(grandeur: GrandeurDuBilan) -> str:
+    """La tolérance dans l'unité de la grandeur, même si elle a été choisie en %."""
     carte = grandeur.suivie.carte
     if carte.tolerance is None:
-        return "—"
+        minimum, maximum = carte.bornes
+        if minimum is None and maximum is None:
+            return "—"
+        if maximum is None:
+            return f"≥ {ecrire_nombre(minimum)}"
+        if minimum is None:
+            return f"≤ {ecrire_nombre(maximum)}"
+        return f"{ecrire_nombre(minimum)} à {ecrire_nombre(maximum)}"
     ecart = f"± {ecrire_nombre(carte.tolerance)}"
     if grandeur.decision.reglages.cible is None:
         return f"centre {ecart}"
@@ -388,11 +396,15 @@ def _reglages(grandeur: GrandeurDuBilan) -> list[str]:
         lignes = [texte + "."]
     else:
         lignes = ["Référence : aucune mesure."]
-    if carte.tolerance is None:
+    if not reglages.a_tolerance:
         lignes.append("Tolérance : aucune.")
     else:
         source = f" ({reglages.source})" if reglages.source else ""
-        lignes.append(f"Tolérance : {_tolerance(grandeur)}{unite}{source}.")
+        relative = ""
+        if reglages.relative:
+            de = "du centre" if reglages.cible is None else "de la valeur cible"
+            relative = f", soit {ecrire_nombre(reglages.tolerance)} % {de}"
+        lignes.append(f"Tolérance : {_tolerance(grandeur)}{unite}{relative}{source}.")
     lignes.append(
         f"Dernière décision : {decision.motif}, par {decision.auteur} le "
         f"{decision.date.astimezone():%d/%m/%Y}."

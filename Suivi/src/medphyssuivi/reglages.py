@@ -18,7 +18,11 @@ from medphystools.unites import convertir, convertir_ecart
 if TYPE_CHECKING:
     from medphyssuivi.series import Point, SerieSuivie
 
-FORMAT_REGLAGES = 1
+# Le format 2 ajoute la tolérance relative et les bornes. Il ne sert que si elles servent : une
+# version antérieure du logiciel relit alors les autres décisions, et refuse celles-ci au lieu
+# de mal les juger.
+FORMAT_REGLAGES = 2
+FORMAT_SANS_BORNES = 1
 DOSSIER_SUIVIS = "suivis"
 FICHIER_REGLAGES = "suivi.json"
 NOMBRE_REFERENCE = 10
@@ -46,8 +50,9 @@ class Reglages:
     """Les choix faits pour une grandeur. Sans argument : les réglages par défaut.
 
     `reference` est la première mesure de référence, None pour la première de la série.
-    `tolerance` est l'écart maximal à `cible`, ou au centre de la référence sans cible.
-    Toutes les valeurs sont dans `unite`.
+    `tolerance` est l'écart maximal à `cible`, ou au centre de la référence sans cible. Elle
+    est en % de cette valeur si `relative` est vrai. `minimum` et `maximum` la remplacent : ce
+    sont les valeurs admises, et une seule suffit. Les autres valeurs sont dans `unite`.
     """
 
     unite: str
@@ -58,6 +63,13 @@ class Reglages:
     cible: float | None = None
     source: str = ""
     exclus: tuple[PointExclu, ...] = ()
+    relative: bool = False
+    minimum: float | None = None
+    maximum: float | None = None
+
+    @property
+    def a_tolerance(self) -> bool:
+        return any(v is not None for v in (self.tolerance, self.minimum, self.maximum))
 
     def exclure(self, point: "Point", motif: str) -> "Reglages":
         """Écarte un point, avec un motif obligatoire."""
@@ -152,8 +164,15 @@ def _point_depuis_json(contenu: Mapping[str, Any]) -> PointDesigne:
 def vers_json(enregistres: ReglagesEnregistres) -> dict[str, Any]:
     """Le contenu de `suivi.json` : l'état complet, et non le seul changement."""
     r = enregistres.reglages
+    nouveautes = {
+        "relative": r.relative,
+        "minimum": r.minimum,
+        "maximum": r.maximum,
+    }
+    if (r.relative, r.minimum, r.maximum) == (False, None, None):
+        nouveautes = {}
     return {
-        "format": FORMAT_REGLAGES,
+        "format": FORMAT_REGLAGES if nouveautes else FORMAT_SANS_BORNES,
         "serie": enregistres.serie,
         "rang": enregistres.rang,
         "auteur": enregistres.auteur,
@@ -170,15 +189,16 @@ def vers_json(enregistres: ReglagesEnregistres) -> dict[str, Any]:
         "centre": _nombre(enregistres.centre),
         "sigma": _nombre(enregistres.sigma),
         "nombre_obtenu": enregistres.nombre_obtenu,
-    }
+    } | nouveautes
 
 
 def depuis_json(contenu: Mapping[str, Any]) -> ReglagesEnregistres:
     """Relit un `suivi.json`. Lève `ValueError`, `KeyError` ou `TypeError` s'il est abîmé."""
-    if contenu["format"] != FORMAT_REGLAGES:
+    if contenu["format"] not in (FORMAT_SANS_BORNES, FORMAT_REGLAGES):
         raise ValueError(
             f"réglages au format {contenu['format']} : mettre à jour MedPhysSuivi"
         )
+    avec_bornes = contenu["format"] == FORMAT_REGLAGES
     reference = contenu["reference"]
     centre, sigma = contenu["centre"], contenu["sigma"]
     return ReglagesEnregistres(
@@ -195,6 +215,9 @@ def depuis_json(contenu: Mapping[str, Any]) -> ReglagesEnregistres:
             exclus=tuple(
                 PointExclu(_point_depuis_json(e), e["motif"]) for e in contenu["exclus"]
             ),
+            relative=bool(contenu["relative"]) if avec_bornes else False,
+            minimum=contenu["minimum"] if avec_bornes else None,
+            maximum=contenu["maximum"] if avec_bornes else None,
         ),
         auteur=contenu["auteur"],
         date=datetime.fromisoformat(contenu["date"]),
@@ -226,14 +249,22 @@ def dans_l_unite(reglages: Reglages, unite: str) -> Reglages:
         return replace(p, valeur=valeur(p.valeur))
 
     tolerance = reglages.tolerance
+    if reglages.relative:
+        if convertir(0.0, reglages.unite, unite) != 0:
+            raise ValueError(
+                f"une tolérance en % ne se convertit pas de « {reglages.unite} » en "
+                f"« {unite} », dont les zéros diffèrent"
+            )
+    elif tolerance is not None:
+        tolerance = convertir_ecart(tolerance, reglages.unite, unite)
     return replace(
         reglages,
         unite=unite,
         reference=None if reglages.reference is None else point(reglages.reference),
-        tolerance=None
-        if tolerance is None
-        else convertir_ecart(tolerance, reglages.unite, unite),
+        tolerance=tolerance,
         cible=valeur(reglages.cible),
+        minimum=valeur(reglages.minimum),
+        maximum=valeur(reglages.maximum),
         exclus=tuple(replace(e, point=point(e.point)) for e in reglages.exclus),
     )
 
@@ -307,7 +338,10 @@ def tracer(
         depart=_depart(serie.points, reglages.reference, avertissements),
         nombre_reference=reglages.nombre_reference,
         tolerance=reglages.tolerance,
+        tolerance_relative=reglages.relative,
         cible=reglages.cible,
+        minimum=reglages.minimum,
+        maximum=reglages.maximum,
         exclus=Exclusion(exclues, len(serie.points)),
         exclusion=serie.nom,
     )

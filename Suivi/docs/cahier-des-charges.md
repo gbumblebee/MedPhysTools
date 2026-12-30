@@ -90,7 +90,12 @@ Une série est désignée par `script.grandeur`, par exemple `activimetre_linear
 Par défaut, sans réglage : référence à la première mesure, 10 mesures, pas de tolérance. La carte est alors marquée « réglages par défaut ».
 
 - **Référence.** Clic droit sur un point, *Commencer la référence ici*. Le nombre de mesures se choisit (3 au minimum). La mesure de départ compte dans ce nombre.
-- **Tolérance.** Écart maximal et valeur cible, dans l'unité de la grandeur, avec un texte libre pour sa source (norme, décision, procédure).
+- **Tolérance.** Une de ces trois formes, avec un texte libre pour sa source (norme, décision, procédure) :
+  - écart **absolu** autour d'une valeur cible, dans l'unité de la grandeur ;
+  - écart **relatif**, en % de la valeur cible ;
+  - **bornes** : un minimum, un maximum ou les deux.
+
+  Sans valeur cible, l'écart est pris autour du centre de la référence : il se déplace donc avec elle. Les bornes ne dépendent d'aucune mesure. Une valeur égale à une limite est conforme. Un pourcentage de zéro est refusé.
 - **Exclusion.** Clic sur un point, *Exclure ce point…*, motif obligatoire. Le point reste tracé, marqué « exclu ». Il se réintègre de la même façon, avec un motif.
 
 **Traçabilité.** Chaque changement ajoute un dossier de pièces jointes à la **page de la première mesure de référence** (la page de données historiques si cette mesure en vient) :
@@ -100,7 +105,7 @@ pieces_jointes/suivis/2026-12-29T10-02-15_activimetre_linearite.ecart_max/
   suivi.json      # réglages complets, auteur, date, motif, versions des logiciels
 ```
 
-- `suivi.json` contient **l'état complet** : grandeur, affichée ou non, début de la référence, nombre de mesures, tolérance, cible, source, points exclus avec motif, centre et σ obtenus. Les valeurs y sont dans l'unité du moment ; elles sont converties si le script en change.
+- `suivi.json` contient **l'état complet** : grandeur, affichée ou non, début de la référence, nombre de mesures, tolérance (absolue, relative ou bornes), cible, source, points exclus avec motif, centre et σ obtenus. Les valeurs y sont dans l'unité du moment ; elles sont converties si le script en change.
 - Le dernier `suivi.json` enregistré pour une grandeur, dans tout le cahier, fait foi. L'ordre vient d'un numéro, et non de l'heure : les horloges de deux PC peuvent être décalées. Les anciens restent : c'est l'historique des décisions.
 - **Deux PC à la fois.** Si une décision a été prise ailleurs depuis l'affichage, l'enregistrement est refusé et nomme son auteur.
 - Un point est désigné par sa page, sa date et sa valeur, jamais par son rang : l'ajout d'une mesure ne décale rien. Un point exclu introuvable ou dont la valeur a changé est signalé, et n'est plus exclu.
@@ -196,6 +201,7 @@ Mêmes règles que les deux autres logiciels : noms métier et docstrings en fra
 | Exclusions et tolérance | dans le même `suivi.json` que la référence | décidé (2026-12-29) |
 | Grandeur nouvelle | signalée, affichée seulement si on la choisit | décidé (2026-12-29) |
 | Pages en brouillon | tracées et signalées, plutôt qu'écartées | décidé (2026-12-29) |
+| Tolérance absolue, relative ou bornes | section 6 ; `suivi.json` passe au format 2 si elle est relative ou en bornes : une version antérieure de MedPhysSuivi signale alors la décision comme illisible | demandé (2026-12-30) |
 | Hors tolérance plus grave que 3σ | oui : c'est un critère réglementaire | décidé (2026-12-29) |
 | Bilan de plusieurs machines | PDF complet exporté, une section par cahier | décidé (2026-12-29) |
 | Droits d'écriture dans le registre | ceux du partage réseau, sans gestion dans le logiciel | décidé (2026-12-29) |

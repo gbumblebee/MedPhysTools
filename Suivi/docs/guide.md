@@ -74,8 +74,15 @@ L'état d'une machine est le plus grave de ses grandeurs affichées, sur leur de
   autre, après une réparation par exemple : cliquer sur le point, *Commencer la référence ici…*.
   Tant que la référence est incomplète, les limites sont dites provisoires ; il faut au moins
   3 mesures.
-- **Tolérance.** *Réglages…* : un écart maximal, autour d'une valeur cible ou du centre, avec sa
-  source (norme, procédure).
+- **Tolérance.** *Réglages…*, puis choisir comment l'écrire, avec sa source (norme, procédure) :
+  - *Écart absolu* : ± 2 MBq autour d'une valeur cible, ou du centre si elle est vide ;
+  - *Écart relatif* : ± 5 % de la valeur cible, ou du centre ;
+  - *Bornes* : entre un minimum et un maximum. Un seul des deux suffit, comme « au plus 5 ».
+
+  Pour une grandeur déjà en %, l'écart absolu est en points : 100 ± 5 va de 95 à 105. Les 2σ et 3σ
+  restent jugés à part. Mettre à jour MedPhysSuivi sur tous les PC avant d'utiliser l'écart relatif
+  ou les bornes : une version antérieure signale ces décisions comme illisibles et garde la
+  précédente.
 - **Exclusion.** Cliquer sur le point, *Exclure ce point…* et dire pourquoi. Il reste tracé, et se
   réintègre de la même façon.
 
@@ -108,7 +115,7 @@ logiciel, comparer avec votre suivi actuel :
 
 - [ ] le nombre de points, leurs dates et leurs valeurs ;
 - [ ] le centre et σ, recalculés à part sur les mêmes mesures de référence (σ avec n − 1) ;
-- [ ] la tolérance, sa valeur cible et sa source ;
+- [ ] la tolérance (valeur cible ou bornes) et sa source ;
 - [ ] les points hors limites : aucun oublié, aucun en trop ;
 - [ ] les points exclus et leur motif ;
 - [ ] dans le PDF : commentaires complets, unités et signature.

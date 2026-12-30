@@ -11,6 +11,7 @@ from medphysanalysis.suivi import MINIMUM_REFERENCE
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
+    QComboBox,
     QDialog,
     QDialogButtonBox,
     QFormLayout,
@@ -169,8 +170,15 @@ class DialogueGrandeurs(DialogueDecision):
         }
 
 
+ABSOLUE, RELATIVE, BORNES = range(3)
+
+
 class DialogueReglages(DialogueDecision):
-    """Référence et tolérance d'une grandeur."""
+    """Référence et tolérance d'une grandeur.
+
+    La tolérance s'écrit de trois façons, au choix : seuls les champs de la façon choisie sont
+    montrés, et comptent.
+    """
 
     def __init__(
         self,
@@ -187,6 +195,22 @@ class DialogueReglages(DialogueDecision):
         self.champ_nombre = QSpinBox()
         self.champ_nombre.setRange(MINIMUM_REFERENCE, 999)
         self.champ_nombre.setValue(reglages.nombre_reference)
+        self.choix_tolerance = QComboBox()
+        self.choix_tolerance.addItems(
+            [
+                "Écart absolu, autour d'une valeur",
+                "Écart relatif, en % d'une valeur",
+                "Bornes : minimum et maximum",
+            ]
+        )
+        if reglages.relative:
+            self.choix_tolerance.setCurrentIndex(RELATIVE)
+        elif (reglages.minimum, reglages.maximum) != (None, None):
+            self.choix_tolerance.setCurrentIndex(BORNES)
+        self.champ_minimum = QLineEdit(_ecrire_nombre(reglages.minimum))
+        self.champ_minimum.setPlaceholderText("vide : pas de minimum")
+        self.champ_maximum = QLineEdit(_ecrire_nombre(reglages.maximum))
+        self.champ_maximum.setPlaceholderText("vide : pas de maximum")
         self.champ_tolerance = QLineEdit(_ecrire_nombre(reglages.tolerance))
         self.champ_tolerance.setPlaceholderText("vide : pas de tolérance")
         self.champ_cible = QLineEdit(_ecrire_nombre(reglages.cible))
@@ -199,7 +223,7 @@ class DialogueReglages(DialogueDecision):
             "retrouve plus (motif obligatoire)"
         )
         super().__init__(f"Réglages : {serie.libelle or serie.nom}", parent=parent)
-        formulaire = QFormLayout()
+        self.formulaire = formulaire = QFormLayout()
         formulaire.addRow(
             "Début de la référence",
             QLabel(
@@ -212,8 +236,12 @@ class DialogueReglages(DialogueDecision):
             formulaire.addRow("", self.champ_premiere)
         formulaire.addRow("Mesures de référence", self.champ_nombre)
         suffixe = f" ({unite})" if unite else ""
-        formulaire.addRow(f"Tolérance ±{suffixe}", self.champ_tolerance)
+        self._suffixe = suffixe
+        formulaire.addRow("Tolérance", self.choix_tolerance)
+        formulaire.addRow("Écart ±", self.champ_tolerance)
         formulaire.addRow(f"Autour de{suffixe}", self.champ_cible)
+        formulaire.addRow(f"Minimum admis{suffixe}", self.champ_minimum)
+        formulaire.addRow(f"Maximum admis{suffixe}", self.champ_maximum)
         formulaire.addRow("Source de la tolérance", self.champ_source)
         self.corps.addLayout(formulaire)
         aide = QLabel(
@@ -228,17 +256,64 @@ class DialogueReglages(DialogueDecision):
         ):
             self.corps.addWidget(case)
             case.setVisible(utile)
-        self.champ_tolerance.textChanged.connect(self.verifier)
-        self.champ_cible.textChanged.connect(self.verifier)
+        for champ in (
+            self.champ_tolerance,
+            self.champ_cible,
+            self.champ_minimum,
+            self.champ_maximum,
+        ):
+            champ.textChanged.connect(self.verifier)
+        self.choix_tolerance.currentIndexChanged.connect(self._montrer_tolerance)
         self.case_oublier.toggled.connect(self.verifier)
+        self._montrer_tolerance()
+
+    def _montrer_tolerance(self) -> None:
+        """Ne montre que les champs de la façon choisie d'écrire la tolérance."""
+        facon = self.choix_tolerance.currentIndex()
+        for champ in (self.champ_tolerance, self.champ_cible):
+            self.formulaire.setRowVisible(champ, facon != BORNES)
+        for champ in (self.champ_minimum, self.champ_maximum):
+            self.formulaire.setRowVisible(champ, facon == BORNES)
+        self.formulaire.labelForField(self.champ_tolerance).setText(
+            "Écart ± (% de la valeur)"
+            if facon == RELATIVE
+            else f"Écart ±{self._suffixe}"
+        )
         self.verifier()
+
+    def _tolerance(self) -> dict[str, float | bool | None]:
+        """La tolérance choisie, en champs de `Reglages`. Lève `ValueError` si illisible."""
+        choisie: dict[str, float | bool | None] = {
+            "tolerance": None,
+            "relative": False,
+            "cible": None,
+            "minimum": None,
+            "maximum": None,
+        }
+        facon = self.choix_tolerance.currentIndex()
+        if facon == BORNES:
+            choisie["minimum"] = lire_nombre(self.champ_minimum.text())
+            choisie["maximum"] = lire_nombre(self.champ_maximum.text())
+        else:
+            choisie["tolerance"] = lire_nombre(self.champ_tolerance.text())
+            choisie["cible"] = lire_nombre(self.champ_cible.text())
+            choisie["relative"] = facon == RELATIVE and choisie["tolerance"] is not None
+        return choisie
 
     def manque(self) -> str:
         try:
-            tolerance = lire_nombre(self.champ_tolerance.text())
-            cible = lire_nombre(self.champ_cible.text())
+            choisie = self._tolerance()
         except ValueError as erreur:
             return str(erreur)
+        tolerance, cible = choisie["tolerance"], choisie["cible"]
+        minimum, maximum = choisie["minimum"], choisie["maximum"]
+        if minimum is not None and maximum is not None and minimum >= maximum:
+            return "Le minimum doit être inférieur au maximum."
+        if choisie["relative"] and cible == 0:
+            return (
+                "Un pourcentage de zéro n'a pas de sens : choisir un écart absolu ou des "
+                "bornes."
+            )
         if tolerance is not None and tolerance <= 0:
             return "La tolérance est un écart : écrire un nombre positif."
         if cible is not None and tolerance is None:
@@ -256,8 +331,7 @@ class DialogueReglages(DialogueDecision):
         reglages = replace(
             self._reglages,
             nombre_reference=self.champ_nombre.value(),
-            tolerance=lire_nombre(self.champ_tolerance.text()),
-            cible=lire_nombre(self.champ_cible.text()),
+            **self._tolerance(),
             source=self.champ_source.text().strip(),
         )
         if self.champ_premiere.isChecked():
